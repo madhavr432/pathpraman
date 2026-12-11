@@ -200,3 +200,17 @@ class MasterPipelineRequest(BoundedModel):
     rule_targets: list[PipelineRuleTarget] = Field(default_factory=list, max_length=50)
     gis_checks: list[GISCheckRequest] = Field(default_factory=list, max_length=20)
     max_findings: int = Field(default=2000, ge=1, le=2000)
+
+
+class RasterReviewRequest(BoundedModel):
+    sha256: str = Field(..., pattern=r"^[a-f0-9]{64}$")
+    epsg: int = Field(..., gt=0, le=999999)
+    alignment_id: str = Field(..., min_length=1, max_length=128)
+    revision: str = Field(..., min_length=1, max_length=128)
+    chainage_basis: Literal["Existing", "Design", "Reverse"]
+    coverage_id: str = Field(..., min_length=1, max_length=128)
+    vertical_datum: str = Field(..., min_length=1, max_length=256)
+    elevation_unit: Literal["m"]
+    surface_type: Literal["existing_ground", "proposed_formation"]
+    source_locator: str = Field(..., min_length=1, max_length=512)
+    review_note: str = Field(..., min_length=1, max_length=2000)

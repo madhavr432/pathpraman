@@ -35,6 +35,7 @@ from app_v2.db import (
     Tier,
     WORKSPACE_ROOT,
 )
+from dpr_database_v2.backend.app.db.raster_review import inspect_raster,review_raster,is_raster
 from app_v2.intake import MAX_UPLOAD_BYTES, UploadTooLargeError, store_uploaded_file
 from app_v2.pdf_export import render_findings_pdf
 from app_v2.pipeline import MasterPipeline, PipelineBusy
@@ -54,6 +55,7 @@ from app_v2.schemas import (
     LogEventRequest,
     MasterPipelineRequest,
     RegisterFilesRequest,
+    RasterReviewRequest,
     RevalidationStatusRequest,
     RevisionLinkRequest,
     SaveCompletenessRequest,
@@ -578,6 +580,22 @@ def create_app(
         except Exception as exc:
             raise _map_db_error(exc) from exc
 
+    @app.get("/api/runs/{run_id}/files/{file_id}/raster-inspection")
+    def raster_inspection(run_id: str, file_id: str, principal: Principal = Depends(any_role), db: DPRDatabase = Depends(get_db)):
+        authorize_run(principal, run_id)
+        try:
+            with db.lock: return inspect_raster(db,run_id,file_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.post("/api/runs/{run_id}/files/{file_id}/raster-review")
+    def raster_review(run_id: str, file_id: str, body: RasterReviewRequest, principal: Principal = Depends(require_roles("admin","reviewer")), db: DPRDatabase = Depends(get_db)):
+        authorize_run(principal, run_id)
+        try:
+            return review_raster(db,run_id,file_id,body.model_dump(),principal.principal_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
     @app.post("/api/runs/{run_id}/files/{file_id}/extract")
     def extract_registered_file(
         run_id: str,
@@ -586,6 +604,11 @@ def create_app(
         db: DPRDatabase = Depends(get_db),
     ) -> dict[str, Any]:
         authorize_run(principal, run_id)
+        try:
+            if is_raster(db.op.file(run_id,file_id)):
+                raise ValueError("GeoTIFF uses raster-inspection and raster-review, not text extraction")
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
         try:
             db.update_run_stage(run_id, "extraction", "processing")
             result = LocalIngestion(db).extract(run_id, file_id)
@@ -615,9 +638,10 @@ def create_app(
     ) -> dict[str, Any]:
         authorize_run(principal, run_id)
         try:
-            file_ids = db.register_uploaded_files(
-                run_id, [item.model_dump() for item in body.files]
-            )
+            items=[item.model_dump() for item in body.files]
+            if any(is_raster(item) and (item["ingestion_status"]!="queued" or item["metadata"]) for item in items):
+                raise ValueError("Register GeoTIFF queued without metadata; use raster-review")
+            file_ids = db.register_uploaded_files(run_id, items)
             return {"run_id": run_id, "file_ids": file_ids}
         except Exception as exc:
             raise _map_db_error(exc) from exc
@@ -644,7 +668,10 @@ def create_app(
     ) -> dict[str, Any]:
         authorize_run(principal, run_id)
         try:
-            db.update_file_status(run_id, file_id, body.status, error_message=body.error_message)
+            with db.lock:
+                if is_raster(db.op.file(run_id,file_id)) and body.status=="processed":
+                    raise ValueError("GeoTIFF processed status requires raster-review")
+                db.update_file_status(run_id, file_id, body.status, error_message=body.error_message)
             return db.op.file(run_id, file_id)
         except Exception as exc:
             raise _map_db_error(exc) from exc

@@ -537,6 +537,118 @@
         }
       }
     },
+    "/api/runs/{run_id}/files/{file_id}/raster-inspection": {
+      "get": {
+        "summary": "Raster Inspection",
+        "operationId": "raster_inspection_api_runs__run_id__files__file_id__raster_inspection_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/files/{file_id}/raster-review": {
+      "post": {
+        "summary": "Raster Review",
+        "operationId": "raster_review_api_runs__run_id__files__file_id__raster_review_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "File Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RasterReviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs/{run_id}/files/{file_id}/extract": {
       "post": {
         "summary": "Extract Registered File",
@@ -3351,6 +3463,95 @@
           "file_id"
         ],
         "title": "PipelineRuleTarget"
+      },
+      "RasterReviewRequest": {
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256"
+          },
+          "epsg": {
+            "type": "integer",
+            "maximum": 999999.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Epsg"
+          },
+          "alignment_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Alignment Id"
+          },
+          "revision": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Revision"
+          },
+          "chainage_basis": {
+            "type": "string",
+            "enum": [
+              "Existing",
+              "Design",
+              "Reverse"
+            ],
+            "title": "Chainage Basis"
+          },
+          "coverage_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Coverage Id"
+          },
+          "vertical_datum": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Vertical Datum"
+          },
+          "elevation_unit": {
+            "type": "string",
+            "const": "m",
+            "title": "Elevation Unit"
+          },
+          "surface_type": {
+            "type": "string",
+            "enum": [
+              "existing_ground",
+              "proposed_formation"
+            ],
+            "title": "Surface Type"
+          },
+          "source_locator": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Source Locator"
+          },
+          "review_note": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Review Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sha256",
+          "epsg",
+          "alignment_id",
+          "revision",
+          "chainage_basis",
+          "coverage_id",
+          "vertical_datum",
+          "elevation_unit",
+          "surface_type",
+          "source_locator",
+          "review_note"
+        ],
+        "title": "RasterReviewRequest"
       },
       "RegisterFilesRequest": {
         "properties": {

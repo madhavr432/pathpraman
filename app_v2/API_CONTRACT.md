@@ -40,3 +40,6 @@ Local loopback-only FastAPI contract backed by `dpr_database_v2` (`DPRDatabase`,
 
 ## 5. GIS area and volume checks
 Master pipeline gis_checks now also accepts land_coverage (two verified Polygon records; tolerance in m2) and earthwork (verified corridor Polygon and two reviewed registered GeoTIFF files; tolerance in m3, design_file_id required). See docs/GIS_AREA_VOLUME.md. No schema migration or automatic legal/engineering approval.
+
+## 6. GeoTIFF intake and raster review
+Upload .tif/.tiff using existing multipart route (10 MiB cap). The file starts queued; GET /api/runs/{run_id}/files/{file_id}/raster-inspection checks hash and bounded physical raster metadata. POST /api/runs/{run_id}/files/{file_id}/raster-review requires admin or reviewer, run scope, source hash and CRS confirmation, explicit alignment and datum context and supporting source locator. Only this route can set processed via public raster API; generic file registration must be queued without metadata. No automated survey or engineering approval. See docs/RASTER_REVIEW.md.

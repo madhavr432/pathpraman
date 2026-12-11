@@ -1,0 +1,11 @@
+## GeoTIFF intake and metadata review (CG-015)
+
+Upload `.tif` or `.tiff` using `POST /api/runs/{run_id}/uploads` with multipart `file`. Maximum 10 MiB; uploaded bytes are hash-registered and remain queued. The original source is immutable for a given registered file ID.
+
+`GET /api/runs/{run_id}/files/{file_id}/raster-inspection` (any run-scoped authenticated role) returns SHA-256, EPSG, dimensions, transform, numeric dtype and band-unit metadata. It accepts single-band, georeferenced, north-up, unscaled rasters within four million cells, with explicit supported numeric types and identifiable EPSG. Local memory-backed GeoTIFF parsing; no remote model or raster service. Invalid raster structure is rejected.
+
+`POST /api/runs/{run_id}/files/{file_id}/raster-review` (admin or reviewer, run-scoped) accepts sha256, epsg, alignment_id, revision, chainage_basis, coverage_id, vertical_datum, elevation_unit=m, surface_type=existing_ground or proposed_formation, source_locator and review_note. The server checks the source hash and EPSG and any explicit embedded band-unit contradiction. The verified principal, timestamp, attestation and inspection are recorded in file metadata, with an audit event, in one SQLite transaction. Identical review is idempotent; changed attestation requires a new run. A generic API file registration may only register a raster queued without metadata; generic file-status changes cannot set raster processed. Trusted local database code remains a separate administrative path.
+
+Processed status here means metadata reviewed, not certification of elevation accuracy, datum authenticity, survey quality, legal or engineering compliance. Domain reviewer must establish those facts from independent source documents. The system does not infer vertical datum from EPSG. GIS validators still enforce required scope and surface-specific conditions. Actual GIS datasets are needed for real-data validation. Large raster intake and tiled computation remain outside this milestone. Direct text extraction is not used for GeoTIFF.
+
+Synthetic tests cover upload, inspection, role restrictions, cross-run access, incorrect CRS/hash, immutable review, audit event, generic status/metadata bypass rejection, invalid TIFF and tampering. No schema migration.
