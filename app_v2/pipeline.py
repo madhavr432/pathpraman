@@ -10,9 +10,9 @@ from dpr_database_v2.backend.app.db.local_ingestion import verified_bytes,Protec
 class PipelineBusy(RuntimeError): pass
 
 class MasterPipeline:
-    def __init__(self,db,semantic,ocr_factory=None):
+    def __init__(self,db,semantic,ocr_factory=None,docling=None):
         self.db=db;self.semantic=semantic;self._gate=threading.Lock();self._active=None
-        self.ocr_factory=ocr_factory
+        self.ocr_factory=ocr_factory;self.docling=docling
     def _journal(self,run):
         if str(uuid.UUID(run))!=run:raise ValueError("Invalid run identifier")
         return path_in(self.db.root,"runs/"+run+"/extracted/master-pipeline.json")
@@ -24,7 +24,7 @@ class MasterPipeline:
             value["status"]="interrupted";value["retry_required"]=True
         return value
     def run(self,run,*,file_ids=None,ocr=True,semantic=True,max_ocr_pages=10,max_passages=100,
-            schedule_pairs=None,rule_targets=None,max_findings=2000,gis_checks=None):
+            schedule_pairs=None,rule_targets=None,max_findings=2000,gis_checks=None,visual_tables=None):
         if not self._gate.acquire(blocking=False):raise PipelineBusy("Another master pipeline is active")
         self._active=run
         try:
@@ -33,15 +33,15 @@ class MasterPipeline:
             self.db.get_run(run)
             # Initialize semantic outside DB lock to avoid init-lock/DB-lock inversion.
             semantic_ready=False; semantic_reason=None
-            if semantic and max_passages:
+            if semantic:
                 if self.semantic is None or not self.semantic.is_enabled:semantic_reason="Semantic model unavailable"
                 else:
                     try:self.semantic._get_repo();semantic_ready=True
                     except Exception:semantic_reason="Semantic initialization failed"
             with self.db.lock:
-                return self._run_locked(run,file_ids,ocr,semantic,semantic_ready,semantic_reason,max_ocr_pages,max_passages,schedule_pairs or [],rule_targets or [],max_findings,gis_checks or [])
+                return self._run_locked(run,file_ids,ocr,semantic,semantic_ready,semantic_reason,max_ocr_pages,max_passages,schedule_pairs or [],rule_targets or [],max_findings,gis_checks or [],visual_tables or [])
         finally:self._active=None;self._gate.release()
-    def _run_locked(self,run,file_ids,ocr_enabled,semantic_requested,semantic_ready,semantic_reason,ocr_budget,passage_budget,pairs,targets,limit,gis_checks):
+    def _run_locked(self,run,file_ids,ocr_enabled,semantic_requested,semantic_ready,semantic_reason,ocr_budget,passage_budget,pairs,targets,limit,gis_checks,visual_tables):
         db=self.db;db.get_run(run)
         manifest={f["file_id"]:f for f in db.list_files(run)}
         selected=list(manifest) if file_ids is None else list(file_ids)
@@ -63,6 +63,10 @@ class MasterPipeline:
             if kind=="terrain" and (dem not in selected or other is not None or design is not None):raise ValueError("Select registered DEM source")
             if kind=="gradient" and (other is not None or dem is not None or design is not None):raise ValueError("Gradient requires one profile")
             if kind=="earthwork" and (dem not in selected or design not in selected or dem==design or other is not None):raise ValueError("Select distinct registered ground and formation rasters")
+        if len(visual_tables)>10 or sum(t["end_page"]-t["start_page"]+1 for t in visual_tables)>20:raise ValueError("Visual table pipeline budget is 20 pages total")
+        for t in visual_tables:
+            fid=t["file_id"];a=t["start_page"];b=t["end_page"]
+            if fid not in selected or Path(manifest[fid]["relative_path"]).suffix.lower()!=".pdf" or type(a) is not int or type(b) is not int or not 1<=a<=b<=1500:raise ValueError("Visual table target requires selected PDF and valid page range")
         standard_ids=set()
         for rule in rules.values():
             cfg=json.loads(rule["rule_logic_json"])
@@ -88,14 +92,20 @@ class MasterPipeline:
         def index(fid,text,locator,page=None,section="native_candidate",kind="dpr",edition=""):
             if not text or not text.strip():return
             counts["semantic_passages_discovered"]+=1
-            if not semantic_requested or not semantic_ready:return
-            if counts["semantic_passages_indexed"]>=passage_budget:
+            if not semantic_requested:return
+            if not semantic_ready:
                 counts["semantic_passages_deferred"]+=1;return
-            # Bound pathological page length; explicit warning, never silent truncation.
             if len(text)>100000:
                 counts["semantic_passages_deferred"]+=1;warn("Oversized passage deferred");return
+            context=dict(page=page,locator=locator,section=section,kind=kind,edition=edition)
             try:
-                ids=self.semantic.index_passage(run,fid,text,page=page,locator=locator,section=section,kind=kind,edition=edition)
+                existing=self.semantic.existing_passage(run,fid,text,**context)
+                if existing:
+                    counts["semantic_passages_reused"]+=1;counts["semantic_chunks_reused"]+=len(existing);return
+                if counts["semantic_passages_attempted"]>=passage_budget:
+                    counts["semantic_passages_deferred"]+=1;return
+                counts["semantic_passages_attempted"]+=1
+                ids=self.semantic.index_passage(run,fid,text,**context)
                 counts["semantic_passages_indexed"]+=1;counts["semantic_chunks_indexed"]+=len(ids)
                 publish(report["stage"])
             except Exception:
@@ -162,6 +172,23 @@ class MasterPipeline:
                     item["status"]="failed";hard_errors+=1;valid.discard(fid);warn("A document failed extraction or integrity verification")
                     db.log_event(run,"master_extraction","error","Document processing failed; source requires local inspection")
                 report["files_done"]+=1;publish("extraction")
+            if visual_tables:
+                stage("visual_tables")
+                for t in visual_tables:
+                    fid=t["file_id"]
+                    if fid not in valid or fid in standard_ids or self.docling is None:
+                        counts["visual_targets_deferred"]+=1;warn("Visual table target unavailable or preserved standard");continue
+                    try:
+                        result=self.docling.extract_tables(run,fid,start_page=t["start_page"],end_page=t["end_page"],crop_tables=t["crop_tables"])
+                        if not result.get("available"):
+                            counts["visual_targets_deferred"]+=1;warn("Docling memory budget deferred visual tables" if result.get("status")=="deferred" else "Offline Docling models unavailable; visual tables deferred");continue
+                        counts["visual_targets_processed"]+=1;counts["visual_table_candidates"]+=result["table_count"]
+                        warn("Visual table candidates require domain verification")
+                        report.setdefault("visual_artifacts",[]).append({"file_id":fid,"artifact":result["artifact"],"table_count":result["table_count"]})
+                        for tab in result["tables"]:
+                            if tab.get("crop_warning"):counts["visual_crop_warnings"]+=1;warn("Some visual table crops unavailable")
+                    except Exception:
+                        counts["visual_targets_deferred"]+=1;warn("Visual table extraction failed or unavailable; inspect locally")
             stage("engineering")
             v=EngineeringValidation(db)
             for fid in sorted(valid-standard_ids):
@@ -249,7 +276,7 @@ class MasterPipeline:
             report["findings"]["deferred"]=len(outstanding)-len(selected_differences)
             if report["findings"]["deferred"] or report["findings"]["skipped"]:warn("Some findings deferred or skipped")
             if counts["semantic_passages_deferred"] or counts["ocr_pages_deferred"]:warn("Processing budget reached or feature disabled")
-            report["retry_required"]=bool(hard_errors or counts["semantic_errors"] or counts["ocr_errors"] or counts["semantic_passages_deferred"] or counts["ocr_pages_deferred"] or counts["gis_checks_deferred"] or report["findings"]["deferred"])
+            report["retry_required"]=bool(hard_errors or (semantic_requested and not semantic_ready) or counts["semantic_errors"] or counts["ocr_errors"] or counts["semantic_passages_deferred"] or counts["ocr_pages_deferred"] or counts["gis_checks_deferred"] or counts["visual_targets_deferred"] or counts["visual_crop_warnings"] or report["findings"]["deferred"])
             final="failed" if hard_errors else "completed_with_warnings" if report["warnings"] else "completed"
             db.update_run_stage(run,"master_pipeline",final,"Partial review; officer verification required" if final!="completed" else None)
             publish("finished",final)

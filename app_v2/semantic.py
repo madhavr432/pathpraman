@@ -82,6 +82,9 @@ class SemanticService:
                 self._repo = VectorRepository(self._db, self._embedder, backend=self._backend)
             return self._repo
 
+    def existing_passage(self, run_id: str, file_id: str, text: str, **context):
+        return self._get_repo().existing_passage(run_id,file_id,text,**context)
+
     def index_passage(
         self,
         run_id: str,

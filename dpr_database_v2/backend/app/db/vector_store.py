@@ -47,6 +47,19 @@ class VectorStore:
             if len(v)!=384 or not all(math.isfinite(x) for x in v) or not any(v):
                 raise ValueError("Invalid embedding")
         return vectors
+    def existing_passage(self,run_id,file_id,text,*,page=None,locator=None,section="",kind="dpr",edition="",revision=""):
+        with self.db.lock:
+            f=self._file(run_id,file_id)
+            if f["ingestion_status"] in ("failed","protected"):raise ValueError("Source unavailable")
+            pid=digest(run_id,file_id,f["sha256"],page,locator or "",section,kind,edition,revision,self.embedder.model_id)
+            expected=[(digest(pid,a,b,t),a,b,t) for t,a,b in self.embedder.chunks(text)]
+            if not expected:return None
+            scope={"run_id":run_id,"file_id":file_id,"source_sha256":f["sha256"],"source_path":f["relative_path"],"locator":locator or "","section":section,"kind":kind,"edition":edition,"revision":revision,"model_id":self.embedder.model_id}
+            cond=" AND ".join(k+" = "+literal(v) for k,v in scope.items())
+            cond+=" AND page IS NULL" if page is None else " AND page = "+str(page)
+            rows=self._table(run_id).search().where(cond).select(["chunk_id","start_char","end_char","text"]).limit(len(expected)+1).to_list()
+            if len(rows)!=len(expected) or sorted((r["chunk_id"],r["start_char"],r["end_char"],r["text"]) for r in rows)!=sorted(expected):return None
+            return [r[0] for r in expected]
     def index_passage(self,run_id,file_id,text,*,page=None,locator=None,
                       section="",kind="dpr",edition="",revision=""):
         if kind not in ("dpr","standard","contract"): raise ValueError("Invalid source type")

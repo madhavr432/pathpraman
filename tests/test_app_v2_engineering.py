@@ -55,6 +55,8 @@ class AppV2EngineeringTests(unittest.TestCase):
                 rev_h = {"Authorization": f"Bearer {rev_tok}"}
                 scoped_ingest_h = {"Authorization": f"Bearer {scoped_ingest_tok}"}
 
+                import pymupdf
+                fixture=pymupdf.open();fixture.new_page().insert_text((30,50),"Synthetic clause 1; test only");std_bytes=fixture.tobytes();fixture.close()
                 file_ids = client.post(
                     f"/api/runs/{run_id}/files",
                     headers=ingest_h,
@@ -72,7 +74,7 @@ class AppV2EngineeringTests(unittest.TestCase):
                                 "original_name": "geometry.pdf",
                                 "relative_path": "uploads/geometry.pdf",
                                 "extension": "pdf",
-                                "size_bytes": 100,
+                                "size_bytes": 4,
                                 "sha256": hashlib.sha256(b"geom").hexdigest(),
                                 "ingestion_status": "processed",
                             },
@@ -80,14 +82,16 @@ class AppV2EngineeringTests(unittest.TestCase):
                                 "original_name": "synthetic_standard.pdf",
                                 "relative_path": "uploads/synthetic_standard.pdf",
                                 "extension": "pdf",
-                                "size_bytes": 100,
-                                "sha256": hashlib.sha256(b"std").hexdigest(),
+                                "size_bytes": len(std_bytes),
+                                "sha256": hashlib.sha256(std_bytes).hexdigest(),
                                 "ingestion_status": "processed",
                             },
                         ]
                     },
                 ).json()["file_ids"]
                 cost_fid, geom_fid, std_fid = file_ids
+                (app.state.db.op.run_root(run_id)/"uploads/synthetic_standard.pdf").write_bytes(std_bytes)
+                (app.state.db.op.run_root(run_id)/"uploads/geometry.pdf").write_bytes(b"geom")
 
                 cost_rows = []
                 for i, q, rate, amt, flag, verified in [
@@ -210,7 +214,7 @@ class AppV2EngineeringTests(unittest.TestCase):
                     "minimum": 80,
                     "context": {"curve_type": "horizontal"},
                     "standard_file_id": std_fid,
-                    "standard_locator": "Synthetic clause 1",
+                    "standard_locator": "page 1, Synthetic clause 1",
                 }
                 req_body = {
                     "requirement_id": "SYNTH-CURVE-1",
@@ -221,6 +225,7 @@ class AppV2EngineeringTests(unittest.TestCase):
                     "verification_status": "verified",
                     "applicability": "applicable",
                     "authoritative_source": "Synthetic fixture only",
+                    "approval_note": "Synthetic test attestation",
                     "rule_logic": cfg,
                 }
                 self.assertEqual(

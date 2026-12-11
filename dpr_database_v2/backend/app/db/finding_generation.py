@@ -78,5 +78,9 @@ class FindingsGenerator:
                     title="Geometry consistency difference";domain="geometry"
                 description="Stored comparison indicates a difference. Review original evidence and assumptions. No engineering approval or financial impact inferred."
                 f=dict(run_id=run_id,domain=domain,severity="advisory",tier="tier_1",status="needs_review",title=title,description=description,rule_or_method="comparison:"+cid+" "+r["method"],suggested_action="Verify source location and applicable context before deciding.",applicability_assumptions="Automated comparison, pending officer review")
+                if check.startswith("rule_numeric_v1:"):
+                    rid=right.get("requirement_id")
+                    if rid and db.op.rows("SELECT requirement_id FROM requirements WHERE run_id=? AND requirement_id=?",(run_id,rid)):
+                        f.update(requirement_id=rid,code_clause_ref=right.get("clause"))
                 fid=db.save_finding(f,sources); existing[cid]=fid;out.append(fid)
             return dict(created=len(out),finding_ids=out,reused=reused,skipped=skipped,remaining=pending,review_required=True)

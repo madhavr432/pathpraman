@@ -1,7 +1,8 @@
 """Local offline-only Docling visual table extraction adapter.
 
-Gracefully reports unavailable when local Docling model artifacts are absent,
-never downloading weights from the internet or asserting compliance approval.
+Gracefully reports unavailable when local Docling model artifacts are absent or
+when available host RAM is insufficient for safe CPU-bounded execution. Never
+downloads weights from the internet or asserts compliance approval.
 """
 from __future__ import annotations
 
@@ -14,12 +15,17 @@ from typing import Any, Callable
 import pymupdf
 
 from app_v2.evidence_crops import EvidenceCropper
+from app_v2.resource_monitor import ResourceMonitor
 from dpr_database_v2.backend.app.db.common import js, path_in
 from dpr_database_v2.backend.app.db.local_ingestion import ProtectedFile, verified_bytes
 
 MAX_DOCLING_PAGES = 20
 MAX_DOCLING_TABLES = 100
-_ARTIFACT_SUFFIXES = frozenset({".safetensors", ".onnx", ".bin", ".pt", ".json", ".model"})
+MAX_DOCLING_FILE_BYTES = 50 * 1024 * 1024
+DEFAULT_DOCLING_THREADS = 2
+DEFAULT_DOCLING_TIMEOUT_S = 60.0
+DEFAULT_DOCLING_HEADROOM_MB = 256.0
+_WEIGHT_SUFFIXES = frozenset({".safetensors", ".onnx", ".bin", ".pt"})
 
 
 def _set_offline_env() -> None:
@@ -28,13 +34,29 @@ def _set_offline_env() -> None:
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 
 
-def _has_offline_artifacts(root: Path | None) -> bool:
-    if root is None or not root.is_dir():
+def _dir_has_weights(directory: Path) -> bool:
+    try:
+        if not directory.is_dir():
+            return False
+        return any(p.is_file() and p.suffix.lower() in _WEIGHT_SUFFIXES for p in directory.rglob("*"))
+    except OSError:
         return False
-    for p in root.rglob("*"):
-        if p.is_file() and p.suffix.lower() in _ARTIFACT_SUFFIXES:
-            return True
-    return False
+
+
+def _has_offline_artifacts(root: Path | None) -> bool:
+    """Require both layout (Heron) and TableFormer weight folders under root."""
+    try:
+        if root is None or not root.is_dir():
+            return False
+        has_layout = any(
+            _dir_has_weights(d)
+            for d in root.iterdir()
+            if d.is_dir() and d.name.startswith("docling-project--docling-layout")
+        )
+        has_tableformer = _dir_has_weights(root / "docling-project--docling-models")
+        return has_layout and has_tableformer
+    except OSError:
+        return False
 
 
 def _origin_name(bbox_obj: Any) -> str:
@@ -92,7 +114,15 @@ class LocalDoclingTableAdapter:
         *,
         artifacts_path: str | Path | None = None,
         converter_factory: Callable[[], Any] | None = None,
+        num_threads: int = DEFAULT_DOCLING_THREADS,
+        timeout_seconds: float = DEFAULT_DOCLING_TIMEOUT_S,
+        resource_monitor: ResourceMonitor | None = None,
+        required_headroom_mb: float = DEFAULT_DOCLING_HEADROOM_MB,
     ) -> None:
+        if type(num_threads) is not int or not (1 <= num_threads <= 4):
+            raise ValueError("num_threads must be 1..4 for bounded CPU execution")
+        if timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
         self.db = db
         raw_path = (
             artifacts_path
@@ -101,6 +131,10 @@ class LocalDoclingTableAdapter:
         )
         self._artifacts_path = Path(raw_path).resolve() if raw_path else None
         self._converter_factory = converter_factory
+        self._num_threads = num_threads
+        self._timeout_seconds = float(timeout_seconds)
+        self._resource_monitor = resource_monitor
+        self._required_headroom_mb = float(required_headroom_mb)
         self._converter: Any | None = None
 
     @property
@@ -115,8 +149,9 @@ class LocalDoclingTableAdapter:
                 "available": False,
                 "artifacts_path": str(self._artifacts_path) if self._artifacts_path else None,
                 "offline_only": True,
+                "num_threads": self._num_threads,
                 "reason": (
-                    "Local Docling artifacts directory is not configured or missing model files; "
+                    "Local Docling layout+tableformer artifacts missing or not configured; "
                     "offline mode prevents remote model downloads"
                 ),
             }
@@ -124,6 +159,7 @@ class LocalDoclingTableAdapter:
             "available": True,
             "artifacts_path": str(self._artifacts_path) if self._artifacts_path else None,
             "offline_only": True,
+            "num_threads": self._num_threads,
             "loaded": self._converter is not None,
             "reason": None,
         }
@@ -138,12 +174,17 @@ class LocalDoclingTableAdapter:
         if not self.is_available:
             raise FileNotFoundError("Local Docling artifacts unavailable")
 
+        from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
         from docling.datamodel.base_models import InputFormat
         from docling.datamodel.pipeline_options import PdfPipelineOptions
         from docling.document_converter import DocumentConverter, PdfFormatOption
 
         opts = PdfPipelineOptions(
             artifacts_path=self._artifacts_path,
+            accelerator_options=AcceleratorOptions(
+                device=AcceleratorDevice.CPU,
+                num_threads=self._num_threads,
+            ),
             enable_remote_services=False,
             allow_external_plugins=False,
             do_ocr=False,
@@ -153,12 +194,27 @@ class LocalDoclingTableAdapter:
             do_code_enrichment=False,
             do_formula_enrichment=False,
             do_chart_extraction=False,
+            layout_batch_size=1,
+            table_batch_size=1,
+            max_pages_in_flight=1,
+            document_timeout=self._timeout_seconds,
         )
         self._converter = DocumentConverter(
             allowed_formats=[InputFormat.PDF],
             format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)},
         )
         return self._converter
+
+    def _check_memory_gate(self) -> tuple[bool, str | None]:
+        monitor = self._resource_monitor
+        if monitor is None and self._converter_factory is None:
+            monitor = ResourceMonitor()
+        if monitor is None:
+            return True, None
+        decision = monitor.check_budget(required_headroom_mb=self._required_headroom_mb)
+        if decision["snapshot"]["system_available_ram_mb"] is None or decision["snapshot"]["process_rss_mb"] is None:
+            return False, "Memory telemetry unavailable"
+        return decision["allowed"], decision["reason"]
 
     def extract_tables(
         self,
@@ -169,7 +225,7 @@ class LocalDoclingTableAdapter:
         end_page: int | None = None,
         crop_tables: bool = True,
     ) -> dict[str, Any]:
-        """Extract visual table candidates from a verified PDF; gracefully unavailable if model absent."""
+        """Extract visual table candidates from a verified PDF; gracefully unavailable if model absent or RAM low."""
         if type(start_page) is not int or start_page < 1:
             raise ValueError("start_page must be a positive integer")
         if end_page is not None and (type(end_page) is not int or end_page < start_page):
@@ -179,9 +235,22 @@ class LocalDoclingTableAdapter:
             f, data = verified_bytes(self.db, run_id, file_id)
             if Path(f["relative_path"]).suffix.lower() != ".pdf":
                 raise ValueError("Docling visual table extraction supports PDF files only")
+            if len(data) > MAX_DOCLING_FILE_BYTES:
+                raise ValueError("PDF exceeds bounded Docling file size limit")
 
             if not self.is_available:
-                return self._unavailable_response(file_id)
+                return self._unavailable_response(
+                    file_id,
+                    "Local Docling artifacts unavailable; skipped visual table extraction (offline mode)",
+                )
+
+            mem_ok, mem_reason = self._check_memory_gate()
+            if not mem_ok:
+                return self._unavailable_response(
+                    file_id,
+                    f"Docling inference deferred due to memory budget: {mem_reason}",
+                    status="deferred",
+                )
 
             page_heights: dict[int, float] = {}
             with pymupdf.open(stream=data, filetype="pdf") as pdf_doc:
@@ -200,8 +269,11 @@ class LocalDoclingTableAdapter:
 
             try:
                 converter = self._get_converter()
-            except (FileNotFoundError, OSError, RuntimeError):
-                return self._unavailable_response(file_id)
+            except (ImportError, FileNotFoundError, OSError, RuntimeError):
+                return self._unavailable_response(
+                    file_id,
+                    "Local Docling artifacts unavailable; skipped visual table extraction (offline mode)",
+                )
 
             if self._converter_factory is not None:
                 raw_result = converter.convert(
@@ -222,8 +294,11 @@ class LocalDoclingTableAdapter:
                         page_range=(start_page, eff_end),
                         max_num_pages=MAX_DOCLING_PAGES,
                     )
-                except (FileNotFoundError, OSError):
-                    return self._unavailable_response(file_id)
+                except (ImportError, FileNotFoundError, OSError, RuntimeError):
+                    return self._unavailable_response(
+                        file_id,
+                        "Local Docling artifacts unavailable; skipped visual table extraction (offline mode)",
+                    )
 
             tables = self._normalize_tables(
                 run_id,
@@ -243,6 +318,7 @@ class LocalDoclingTableAdapter:
                 ],
             }
             content = js(payload).encode("utf-8")
+            if len(content)>10*1024*1024:raise ValueError("Visual table artifact exceeds 10 MiB budget")
             rel = f"extracted/{file_id}-docling-p{start_page}-{eff_end}.json"
             dest = path_in(self.db.op.run_root(run_id), rel)
             if dest.exists():
@@ -282,15 +358,18 @@ class LocalDoclingTableAdapter:
             }
 
     @staticmethod
-    def _unavailable_response(file_id: str) -> dict[str, Any]:
+    def _unavailable_response(
+        file_id: str,
+        warning: str,
+        *,
+        status: str = "unavailable",
+    ) -> dict[str, Any]:
         return {
             "file_id": file_id,
-            "status": "unavailable",
+            "status": status,
             "available": False,
             "tables": [],
-            "warnings": [
-                "Local Docling artifacts unavailable; skipped visual table extraction (offline mode)"
-            ],
+            "warnings": [warning],
             "review_required": True,
         }
 
@@ -352,7 +431,7 @@ class LocalDoclingTableAdapter:
                     crop_rel = crop_meta["evidence_relative_path"]
                     bbox = crop_meta["bbox_pdf_points"]
                 except Exception as exc:
-                    crop_error = str(exc)
+                    crop_error = "Crop unavailable; inspect source coordinates locally"
 
             normalized.append(
                 {

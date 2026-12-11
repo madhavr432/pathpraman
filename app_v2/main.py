@@ -35,12 +35,16 @@ from app_v2.db import (
     Tier,
     WORKSPACE_ROOT,
 )
+from dpr_database_v2.backend.app.db.raster_review import inspect_raster,review_raster,is_raster
 from app_v2.intake import MAX_UPLOAD_BYTES, UploadTooLargeError, store_uploaded_file
 from app_v2.pdf_export import render_findings_pdf
 from app_v2.pipeline import MasterPipeline, PipelineBusy
+from app_v2.job_guard import BoundedJobManager, JobConflictError, JobQueueFullError
 from app_v2.rate_limit import AuthRateLimiter
 from app_v2.schemas import (
     AddRequirementRequest,
+    BOQReviewRequest,
+    PolygonReviewRequest,
     AnalyticalRowsRequest,
     CompletenessDecisionRequest,
     CostChecksRequest,
@@ -53,7 +57,10 @@ from app_v2.schemas import (
     JudgementItemCreateRequest,
     LogEventRequest,
     MasterPipelineRequest,
+    VisualTableTarget,
+    EvidenceCropRequest,
     RegisterFilesRequest,
+    RasterReviewRequest,
     RevalidationStatusRequest,
     RevisionLinkRequest,
     SaveCompletenessRequest,
@@ -341,6 +348,7 @@ def create_app(
     auth_rate_limiter: AuthRateLimiter | None = None,
     tls_config: LocalTLSConfig | None = None,
     production_guard: bool | None = None,
+    docling_factory: Any | None = None,
 ) -> FastAPI:
     """Construct the secured v2 FastAPI app.
 
@@ -402,8 +410,17 @@ def create_app(
                 embedder=embedder,
                 backend=vector_backend,
             )
-            app.state.pipeline = MasterPipeline(db, app.state.semantic)
-            yield
+            try:
+                from app_v2.docling_adapter import LocalDoclingTableAdapter
+                app.state.docling = docling_factory(db) if docling_factory else LocalDoclingTableAdapter(db)
+            except ImportError:
+                app.state.docling = None
+            app.state.pipeline = MasterPipeline(db, app.state.semantic, docling=app.state.docling)
+            app.state.jobs = BoundedJobManager(db)
+            try:
+                yield
+            finally:
+                app.state.jobs.shutdown(wait=True,cancel_futures=True)
 
     app = FastAPI(
         title="NHAI DPR Review Platform API (v2 Secured)",
@@ -422,17 +439,80 @@ def create_app(
     reviewer_role = require_roles("admin", "reviewer")
     admin_only = require_roles("admin")
 
+    def execute_pipeline(pipeline,run_id,req):
+        return pipeline.run(run_id,file_ids=req.file_ids,ocr=req.ocr,semantic=req.semantic,
+            max_ocr_pages=req.max_ocr_pages,max_passages=req.max_passages,
+            schedule_pairs=[(x.left_file_id,x.right_file_id) for x in req.schedule_pairs],
+            rule_targets=[(x.requirement_id,x.file_id) for x in req.rule_targets],max_findings=req.max_findings,
+            gis_checks=[x.model_dump() for x in req.gis_checks],visual_tables=[x.model_dump() for x in req.visual_tables])
+
+    @app.post("/api/runs/{run_id}/jobs/pipeline",status_code=202)
+    def enqueue_pipeline(run_id: str, request: Request, body: MasterPipelineRequest | None = None,
+                         principal: Principal = Depends(writer_role)) -> dict[str,Any]:
+        authorize_run(principal,run_id)
+        req=body or MasterPipelineRequest()
+        pipeline=request.app.state.pipeline
+        def work(progress):
+            progress(0,1,"pipeline_started")
+            result=execute_pipeline(pipeline,run_id,req)
+            progress(1,1,"pipeline_finished")
+            return result
+        try:
+            return request.app.state.jobs.submit(run_id,"master_pipeline",work,track_run_stage=False)
+        except JobConflictError as exc:
+            raise HTTPException(status_code=409,detail="Pipeline job already active for run") from exc
+        except JobQueueFullError as exc:
+            raise HTTPException(status_code=429,detail="Background job queue is full") from exc
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/runs/{run_id}/jobs/{job_id}")
+    def job_status(run_id: str, job_id: str, request: Request,
+                   principal: Principal = Depends(any_role)) -> dict[str,Any]:
+        authorize_run(principal,run_id)
+        try:
+            return request.app.state.jobs.get_job(run_id,job_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/docling/status")
+    def docling_status(request: Request, principal: Principal = Depends(any_role)):
+        adapter=request.app.state.docling
+        if adapter is None:return {"available":False,"offline_only":True}
+        result=adapter.status();result.pop("artifacts_path",None);return result
+
+    @app.post("/api/runs/{run_id}/files/{file_id}/evidence-crop")
+    def evidence_crop(run_id: str,file_id: str,body: EvidenceCropRequest,
+                      principal: Principal = Depends(writer_role),db: DPRDatabase = Depends(get_db)):
+        authorize_run(principal,run_id)
+        try:
+            from app_v2.evidence_crops import EvidenceCropper
+            return EvidenceCropper(db).crop_pdf_region(run_id,file_id,**body.model_dump())
+        except ImportError as exc:
+            raise HTTPException(status_code=503,detail="PDF renderer unavailable") from exc
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.post("/api/runs/{run_id}/visual-tables")
+    def visual_tables(run_id: str,request: Request,body: VisualTableTarget,
+                      principal: Principal = Depends(writer_role)):
+        authorize_run(principal,run_id)
+        if not body.start_page<=body.end_page or body.end_page-body.start_page+1>20:
+            raise HTTPException(status_code=400,detail="Select up to 20 consecutive pages")
+        adapter=request.app.state.docling
+        if adapter is None:raise HTTPException(status_code=503,detail="PDF renderer unavailable")
+        try:
+            return adapter.extract_tables(run_id,**body.model_dump())
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
     @app.post("/api/runs/{run_id}/pipeline/start")
     def start_master_pipeline(run_id: str, request: Request, body: MasterPipelineRequest | None = None,
                               principal: Principal = Depends(writer_role)) -> dict[str, Any]:
         authorize_run(principal, run_id)
         req = body or MasterPipelineRequest()
         try:
-            return request.app.state.pipeline.run(run_id, file_ids=req.file_ids, ocr=req.ocr,
-                semantic=req.semantic, max_ocr_pages=req.max_ocr_pages, max_passages=req.max_passages,
-                schedule_pairs=[(x.left_file_id,x.right_file_id) for x in req.schedule_pairs],
-                rule_targets=[(x.requirement_id,x.file_id) for x in req.rule_targets], max_findings=req.max_findings,
-                gis_checks=[x.model_dump() for x in req.gis_checks])
+            return execute_pipeline(request.app.state.pipeline,run_id,req)
         except PipelineBusy as exc:
             raise HTTPException(status_code=409,detail="Another master pipeline is active") from exc
         except Exception as exc:
@@ -578,6 +658,22 @@ def create_app(
         except Exception as exc:
             raise _map_db_error(exc) from exc
 
+    @app.get("/api/runs/{run_id}/files/{file_id}/raster-inspection")
+    def raster_inspection(run_id: str, file_id: str, principal: Principal = Depends(any_role), db: DPRDatabase = Depends(get_db)):
+        authorize_run(principal, run_id)
+        try:
+            with db.lock: return inspect_raster(db,run_id,file_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.post("/api/runs/{run_id}/files/{file_id}/raster-review")
+    def raster_review(run_id: str, file_id: str, body: RasterReviewRequest, principal: Principal = Depends(require_roles("admin","reviewer")), db: DPRDatabase = Depends(get_db)):
+        authorize_run(principal, run_id)
+        try:
+            return review_raster(db,run_id,file_id,body.model_dump(),principal.principal_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
     @app.post("/api/runs/{run_id}/files/{file_id}/extract")
     def extract_registered_file(
         run_id: str,
@@ -586,6 +682,11 @@ def create_app(
         db: DPRDatabase = Depends(get_db),
     ) -> dict[str, Any]:
         authorize_run(principal, run_id)
+        try:
+            if is_raster(db.op.file(run_id,file_id)):
+                raise ValueError("GeoTIFF uses raster-inspection and raster-review, not text extraction")
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
         try:
             db.update_run_stage(run_id, "extraction", "processing")
             result = LocalIngestion(db).extract(run_id, file_id)
@@ -615,9 +716,10 @@ def create_app(
     ) -> dict[str, Any]:
         authorize_run(principal, run_id)
         try:
-            file_ids = db.register_uploaded_files(
-                run_id, [item.model_dump() for item in body.files]
-            )
+            items=[item.model_dump() for item in body.files]
+            if any(is_raster(item) and (item["ingestion_status"]!="queued" or item["metadata"]) for item in items):
+                raise ValueError("Register GeoTIFF queued without metadata; use raster-review")
+            file_ids = db.register_uploaded_files(run_id, items)
             return {"run_id": run_id, "file_ids": file_ids}
         except Exception as exc:
             raise _map_db_error(exc) from exc
@@ -644,7 +746,10 @@ def create_app(
     ) -> dict[str, Any]:
         authorize_run(principal, run_id)
         try:
-            db.update_file_status(run_id, file_id, body.status, error_message=body.error_message)
+            with db.lock:
+                if is_raster(db.op.file(run_id,file_id)) and body.status=="processed":
+                    raise ValueError("GeoTIFF processed status requires raster-review")
+                db.update_file_status(run_id, file_id, body.status, error_message=body.error_message)
             return db.op.file(run_id, file_id)
         except Exception as exc:
             raise _map_db_error(exc) from exc
@@ -665,6 +770,26 @@ def create_app(
         except Exception as exc:
             raise _map_db_error(exc) from exc
 
+    @app.post("/api/runs/{run_id}/polygons/{record_id}/review",status_code=201)
+    def polygon_review(run_id: str,record_id: str,body: PolygonReviewRequest,principal: Principal=Depends(reviewer_role),db: DPRDatabase=Depends(get_db)):
+        authorize_run(principal,run_id)
+        try:
+            from dpr_database_v2.backend.app.db.polygon_ingestion import review_polygon
+            return review_polygon(db,run_id,record_id,body.model_dump(),principal.principal_id)
+        except ImportError as exc:
+            raise HTTPException(status_code=503,detail="GIS geometry dependencies unavailable") from exc
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.post("/api/runs/{run_id}/boq/mappings",status_code=201)
+    def reviewed_boq(run_id: str,body: BOQReviewRequest,principal: Principal=Depends(reviewer_role),db: DPRDatabase=Depends(get_db)):
+        authorize_run(principal,run_id)
+        try:
+            from dpr_database_v2.backend.app.db.boq_review import save_reviewed_boq
+            return save_reviewed_boq(db,run_id,body.file_id,body.sha256,[m.model_dump() for m in body.mappings],principal.principal_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
     @app.post("/api/runs/{run_id}/analytical/{table}", status_code=201)
     def save_analytical_rows(
         run_id: str,
@@ -675,6 +800,10 @@ def create_app(
     ) -> dict[str, Any]:
         authorize_run(principal, run_id)
         try:
+            if table=="cost_rows" and any(isinstance(row.get("raw"),dict) and (set(row["raw"]) & {"boq_review_version","reviewed_by","recalculation"}) for row in body.rows):
+                raise ValueError("Reviewed BOQ metadata is reserved for boq/mappings")
+            if table=="kmz_features" and any(isinstance(row.get("raw"),dict) and (set(row["raw"]) & {"polygon_review_version","polygon_candidate_version","candidate_record_id","reviewed_by"}) for row in body.rows):
+                raise ValueError("Polygon review metadata is reserved for source extraction and review")
             record_ids = db.analytical.save_rows(run_id, table, body.rows)
             return {"run_id": run_id, "table": table, "record_ids": record_ids}
         except Exception as exc:
@@ -726,39 +855,18 @@ def create_app(
         db: DPRDatabase = Depends(get_db),
     ) -> dict[str, Any]:
         authorize_run(principal, run_id)
-        if body.verification_status == "verified" and not (body.units and body.units.strip()):
-            raise HTTPException(status_code=400, detail="Verified rules require explicit units")
+        try:
+            from dpr_database_v2.backend.app.db.rule_registry import register_rule
+            return register_rule(db,run_id,body.model_dump(),principal.principal_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/runs/{run_id}/requirements")
+    def list_requirements(run_id: str, principal: Principal = Depends(any_role), db: DPRDatabase = Depends(get_db)):
+        authorize_run(principal,run_id)
         try:
             db.get_run(run_id)
-            db.add_requirement(
-                run_id,
-                body.requirement_id,
-                body.standard_title,
-                edition_year=body.edition_year,
-                clause_ref=body.clause_ref,
-                rule_logic=body.rule_logic,
-                units=body.units,
-                verification_status=body.verification_status,
-                applicability=body.applicability,
-                authoritative_source=body.authoritative_source,
-                exception_source=body.exception_source,
-            )
-            db.log_event(
-                run_id,
-                "rule_registration",
-                "info",
-                (
-                    f"requirement={body.requirement_id} verification={body.verification_status} "
-                    f"applicability={body.applicability} approved_by={principal.principal_id}"
-                ),
-            )
-            return {
-                "run_id": run_id,
-                "requirement_id": body.requirement_id,
-                "approved_by": principal.principal_id,
-                "verification_status": body.verification_status,
-                "applicability": body.applicability,
-            }
+            return db.op.rows("SELECT * FROM requirements WHERE run_id=? ORDER BY requirement_id",(run_id,))
         except Exception as exc:
             raise _map_db_error(exc) from exc
 

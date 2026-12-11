@@ -45,7 +45,12 @@ class EngineeringValidation:
         with self.db.lock:
             self.db.op.file(run_id,file_id)
             rows=[r for r in self.db.analytical.list_rows(run_id,"cost_rows") if r["file_id"]==file_id]
-            counts=Counter((r["sheet_name"],r["row_ref"]) for r in rows)
+            counts=Counter((r["sheet_name"],r["row_ref"]) for r in rows if parse(r["raw_json"]).get("record_kind")!="cached_error")
+            mapped=[r for r in rows if parse(r["raw_json"]).get("boq_review_version")==1]
+            if mapped:
+                from .local_ingestion import verified_bytes
+                f,_=verified_bytes(self.db,run_id,file_id)
+                if f["ingestion_status"] in ("failed","protected") or any(parse(r["raw_json"]).get("source_sha256")!=f["sha256"] for r in mapped):raise ValueError("Reviewed BOQ source no longer valid")
             results=[]
             for r in rows:
                 raw=parse(r["raw_json"]); units=parse(r["units_json"])
@@ -55,6 +60,12 @@ class EngineeringValidation:
                     results.append(self._result(run_id,"cost_cached_error_v1",r,errors or flag,None,None,None,
                         "difference" if status_ok(r) else "not_evaluated","Cached Excel error; impact and recalculation not established"))
                 if raw.get("record_kind")=="cached_error": continue
+                if raw.get("boq_review_version")==1 and flag=="cached_ok":
+                    calc=raw.get("recalculation",{});a=dec(r["amount"]);v=dec(calc.get("value"))
+                    comparable=status_ok(r) and counts[(r["sheet_name"],r["row_ref"])]==1 and units.get("amount")=="INR" and calc.get("status")=="recalculated_subset" and a is not None and v is not None
+                    delta=a-v if comparable else None
+                    results.append(self._result(run_id,"cost_formula_cache_v1",r,str(a) if a is not None else None,str(v) if comparable else None,delta,"INR","not_evaluated" if not comparable else "match" if abs(delta)<=tol else "difference","Cached amount versus safe local arithmetic subset; unsupported formulas not evaluated"))
+                if raw.get("boq_review_version")==1 and raw.get("record_kind") in ("subtotal","grand_total"):continue
                 q,rate,amount=(dec(r[k]) for k in ("quantity","rate","amount"))
                 if raw.get("record_kind")!="line_item" or not status_ok(r) or counts[(r["sheet_name"],r["row_ref"])]!=1 or flag not in ("ok","cached_ok","literal") or None in (q,rate,amount):
                     result="not_evaluated"; expected=delta=None; why="Missing/unverified/duplicate row, non-line-item or unavailable formula result"
@@ -77,19 +88,19 @@ class EngineeringValidation:
             # Contract exceptions require separately resolved approved applicability, not guessed precedence.
             if rule["exception_source"]:
                 return {"status":"not_evaluated","reason":"Contract exception requires explicit resolution","results":[]}
-            cfg=parse(rule["rule_logic_json"]); table=cfg.get("table"); param=cfg.get("parameter"); op=cfg.get("operator")
-            if table not in PARAMETERS or param not in PARAMETERS[table] or op not in ("min","max","range"):
-                raise ValueError("Unsupported rule table, parameter or operator")
-            if set(cfg)-{"table","parameter","operator","minimum","maximum","context","standard_file_id","standard_locator"}: raise ValueError("Unknown rule fields")
-            lo=dec(cfg.get("minimum")); hi=dec(cfg.get("maximum"))
-            if (op in ("min","range") and lo is None) or (op in ("max","range") and hi is None) or (op=="range" and lo>hi): raise ValueError("Invalid rule limits")
-            context=cfg.get("context")
-            if not isinstance(context,dict) or not context or set(context)-CONTEXT[table] or any(v is None or v=="" or isinstance(v,(dict,list)) for v in context.values()):
-                raise ValueError("Explicit supported applicability context required")
-            if not cfg.get("standard_file_id") or not cfg.get("standard_locator"): raise ValueError("Registered standard source and locator required")
+            from .rule_registry import validate_logic
+            from .local_ingestion import verified_bytes
+            cfg=parse(rule["rule_logic_json"])
+            table,param,op,lo,hi,context=validate_logic(cfg,rule["units"],stored=True)
             standard=self.db.op.file(run_id,cfg["standard_file_id"])
             if standard["ingestion_status"]!="processed": return {"status":"not_evaluated","reason":"Standard source not processed","results":[]}
             if standard["file_id"]==file_id: raise ValueError("Standard and engineering source must be distinct")
+            std,_=verified_bytes(self.db,run_id,standard["file_id"])
+            reviewed=cfg.get("_review")
+            if reviewed is not None:
+                if not isinstance(reviewed,dict) or reviewed.get("standard_sha256")!=std["sha256"]:raise ValueError("Approved standard digest mismatch")
+                target_file,_=verified_bytes(self.db,run_id,file_id)
+                if target_file["ingestion_status"] in ("failed","protected"):raise ValueError("Engineering source unavailable")
             target=dict(file_id=standard["file_id"],locator=cfg["standard_locator"],requirement_id=requirement_id,edition=rule["edition_year"],clause=rule["clause_ref"],source_sha256=standard["sha256"])
             results=[]
             for r in self.db.analytical.list_rows(run_id,table):

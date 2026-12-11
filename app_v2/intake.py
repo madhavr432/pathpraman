@@ -12,7 +12,7 @@ from fastapi import UploadFile
 from app_v2.db import DPRDatabase
 from dpr_database_v2.backend.app.db.common import path_in
 
-SUPPORTED_UPLOAD_EXTENSIONS = frozenset({".pdf", ".xlsx", ".pptx", ".kmz", ".kml"})
+SUPPORTED_UPLOAD_EXTENSIONS = frozenset({".pdf", ".xlsx", ".pptx", ".kmz", ".kml", ".tif", ".tiff"})
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MiB bounded upload cap per file
 _SAFE_STEM_RE = re.compile(r"[^A-Za-z0-9._-]+")
 

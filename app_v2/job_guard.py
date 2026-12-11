@@ -58,6 +58,7 @@ class BoundedJobManager:
         run_id: str,
         job_kind: str,
         work: Callable[[Callable[[int, int, str], None]], dict[str, Any]],
+        *, track_run_stage: bool = True,
     ) -> dict[str, Any]:
         """Submit bounded single-owner work; rejects duplicate active keys or full queue."""
         if not isinstance(job_kind, str) or not job_kind.strip():
@@ -121,24 +122,22 @@ class BoundedJobManager:
                         state.update(status="running", stage="running", updated_at=now())
                         snapshot = dict(state)
                     self._write_state(run_id, job_id, snapshot)
-                    self.db.update_run_stage(run_id, f"job_{key[1]}", "processing")
+                    if track_run_stage:self.db.update_run_stage(run_id, f"job_{key[1]}", "processing")
                     result = work(progress_cb)
-                    final_status = (
-                        "completed_with_warnings"
-                        if isinstance(result, dict) and result.get("warnings")
-                        else "completed"
-                    )
+                    final_status = result.get("status") if isinstance(result,dict) else None
+                    if final_status not in ("completed","completed_with_warnings","failed","interrupted"):
+                        final_status="completed_with_warnings" if isinstance(result,dict) and result.get("warnings") else "completed"
                     with state_lock:
                         state.update(
                             status=final_status,
                             stage="finished",
                             result=result,
-                            retry_required=False,
+                            retry_required=bool(result.get("retry_required",False) or final_status in ("failed","interrupted")) if isinstance(result,dict) else False,
                             updated_at=now(),
                         )
                         snapshot = dict(state)
                     self._write_state(run_id, job_id, snapshot)
-                    self.db.update_run_stage(run_id, f"job_{key[1]}", final_status)
+                    if track_run_stage:self.db.update_run_stage(run_id, f"job_{key[1]}", "failed" if final_status=="interrupted" else final_status)
                     return snapshot
                 except Exception:
                     with state_lock:
@@ -152,7 +151,7 @@ class BoundedJobManager:
                         snapshot = dict(state)
                     self._write_state(run_id, job_id, snapshot)
                     try:
-                        self.db.update_run_stage(
+                        if track_run_stage:self.db.update_run_stage(
                             run_id, f"job_{key[1]}", "failed", error_summary="Background job failed"
                         )
                     except Exception:

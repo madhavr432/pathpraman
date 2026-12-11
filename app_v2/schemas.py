@@ -190,6 +190,21 @@ class GISCheckRequest(BoundedModel):
     tolerance: float = Field(..., gt=0, le=100000)
 
 
+class VisualTableTarget(BoundedModel):
+    file_id: str = Field(..., min_length=1, max_length=128)
+    start_page: int = Field(default=1, ge=1, le=1500)
+    end_page: int = Field(..., ge=1, le=1500)
+    crop_tables: bool = True
+
+
+class EvidenceCropRequest(BoundedModel):
+    page: int = Field(..., ge=1, le=1500)
+    bbox: list[float] = Field(..., min_length=4, max_length=4)
+    coord_space: Literal["pdf_points", "pdf_bottom_left", "normalized"] = "pdf_points"
+    scale: float = Field(default=2.0, ge=0.5, le=3.0)
+    source_label: str = Field(default="crop_a", min_length=1, max_length=128)
+
+
 class MasterPipelineRequest(BoundedModel):
     file_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
     ocr: bool = True
@@ -199,4 +214,52 @@ class MasterPipelineRequest(BoundedModel):
     schedule_pairs: list[ScheduleCompareRequest] = Field(default_factory=list, max_length=30)
     rule_targets: list[PipelineRuleTarget] = Field(default_factory=list, max_length=50)
     gis_checks: list[GISCheckRequest] = Field(default_factory=list, max_length=20)
+    visual_tables: list[VisualTableTarget] = Field(default_factory=list, max_length=10)
     max_findings: int = Field(default=2000, ge=1, le=2000)
+
+
+class RasterReviewRequest(BoundedModel):
+    sha256: str = Field(..., pattern=r"^[a-f0-9]{64}$")
+    epsg: int = Field(..., gt=0, le=999999)
+    alignment_id: str = Field(..., min_length=1, max_length=128)
+    revision: str = Field(..., min_length=1, max_length=128)
+    chainage_basis: Literal["Existing", "Design", "Reverse"]
+    coverage_id: str = Field(..., min_length=1, max_length=128)
+    vertical_datum: str = Field(..., min_length=1, max_length=256)
+    elevation_unit: Literal["m"]
+    surface_type: Literal["existing_ground", "proposed_formation"]
+    source_locator: str = Field(..., min_length=1, max_length=512)
+    review_note: str = Field(..., min_length=1, max_length=2000)
+
+
+class BOQMapping(BoundedModel):
+    sheet_name: str = Field(..., min_length=1, max_length=128)
+    record_kind: Literal["line_item", "subtotal", "grand_total"]
+    amount_cell: str = Field(..., min_length=2, max_length=10)
+    quantity_cell: str | None = Field(default=None, max_length=10)
+    rate_cell: str | None = Field(default=None, max_length=10)
+    quantity_unit: str | None = Field(default=None, max_length=64)
+    currency: Literal["INR"]
+    member_record_ids: list[str] = Field(default_factory=list, max_length=99)
+    review_note: str = Field(..., min_length=1, max_length=2000)
+
+
+class BOQReviewRequest(BoundedModel):
+    file_id: str = Field(..., min_length=1, max_length=128)
+    sha256: str = Field(..., pattern=r"^[a-f0-9]{64}$")
+    mappings: list[BOQMapping] = Field(..., min_length=1, max_length=100)
+
+
+class PolygonReviewRequest(BoundedModel):
+    sha256: str = Field(..., pattern=r"^[a-f0-9]{64}$")
+    geometry_role: Literal["required_land", "documented_acquired_land", "earthwork_corridor"]
+    alignment_id: str = Field(..., min_length=1, max_length=128)
+    revision: str = Field(..., min_length=1, max_length=128)
+    chainage_basis: Literal["Existing", "Design", "Reverse"]
+    coverage_id: str = Field(..., min_length=1, max_length=128)
+    review_note: str = Field(..., min_length=1, max_length=2000)
+    vertical_datum: str | None = Field(default=None, max_length=256)
+    elevation_unit: Literal["m"] | None = None
+    volume_basis: Literal["unadjusted_in_situ_geometric"] | None = None
+    stated_cut_m3: float | None = Field(default=None, ge=0, le=1e12)
+    stated_fill_m3: float | None = Field(default=None, ge=0, le=1e12)

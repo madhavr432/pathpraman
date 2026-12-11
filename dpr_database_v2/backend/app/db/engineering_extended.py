@@ -12,10 +12,19 @@ def total_checks(engine,run_id,file_id,*,tolerance_inr="0.01"):
         db.op.file(run_id,file_id)
         rows=[r for r in db.analytical.list_rows(run_id,"cost_rows") if r["file_id"]==file_id]
         by_id={r["record_id"]:r for r in rows}
-        counts=Counter((r["sheet_name"],r["row_ref"]) for r in rows)
+        counts=Counter((r["sheet_name"],r["row_ref"]) for r in rows if parse(r["raw_json"]).get("record_kind")!="cached_error")
+        mapped=[r for r in rows if parse(r["raw_json"]).get("boq_review_version")==1]
+        if mapped:
+            from .local_ingestion import verified_bytes
+            f,_=verified_bytes(db,run_id,file_id)
+            if f["ingestion_status"] in ("failed","protected") or any(parse(r["raw_json"]).get("source_sha256")!=f["sha256"] for r in mapped):raise ValueError("Reviewed BOQ source no longer valid")
         def validated(row):
             return status_ok(row) and counts[(row["sheet_name"],row["row_ref"])]==1 and row["formula_status"] in ("ok","cached_ok","literal") and parse(row["units_json"]).get("amount")=="INR" and dec(row["amount"]) is not None
+        visits=0
         def leaves(row,trail):
+            nonlocal visits
+            visits+=1
+            if visits>20000 or len(trail)>=32:raise ValueError("Total membership traversal limit")
             rid=row["record_id"]; raw=parse(row["raw_json"])
             if rid in trail or not validated(row): raise ValueError("Cycle or unverified member")
             kind=raw.get("record_kind")
@@ -30,12 +39,13 @@ def total_checks(engine,run_id,file_id,*,tolerance_inr="0.01"):
                 sub=leaves(child,trail|{rid})
                 if found&sub: raise ValueError("Overlapping total membership")
                 found.update(sub)
+                if len(found)>10000:raise ValueError("Total leaf budget exceeded")
             return found
         results=[]
         for row in rows:
             raw=parse(row["raw_json"]); kind=raw.get("record_kind")
             if kind not in ("subtotal","grand_total"): continue
-            expected=delta=None; refs=[]
+            expected=delta=None; refs=[]; visits=0
             try:
                 leaf_ids=leaves(row,set())
                 members=[by_id[x] for x in raw["member_record_ids"]]
@@ -59,6 +69,7 @@ def geometry_checks(engine,run_id,file_id,*,tolerance_m="0.01"):
             rows=[r for r in db.analytical.list_rows(run_id,table) if r["file_id"]==file_id]
             counts=Counter(r["source_locator"] for r in rows)
             for r in rows:
+                if table=="kmz_features" and r["geometry_type"]=="Polygon":continue
                 raw=parse(r["raw_json"]); units=parse(r["units_json"]); expected=stated=delta=None
                 method="Missing verified measurements, explicit geometry or units"
                 if status_ok(r) and counts[r["source_locator"]]==1:
