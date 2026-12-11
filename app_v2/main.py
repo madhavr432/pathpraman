@@ -39,6 +39,7 @@ from dpr_database_v2.backend.app.db.raster_review import inspect_raster,review_r
 from app_v2.intake import MAX_UPLOAD_BYTES, UploadTooLargeError, store_uploaded_file
 from app_v2.pdf_export import render_findings_pdf
 from app_v2.pipeline import MasterPipeline, PipelineBusy
+from app_v2.job_guard import BoundedJobManager, JobConflictError, JobQueueFullError
 from app_v2.rate_limit import AuthRateLimiter
 from app_v2.schemas import (
     AddRequirementRequest,
@@ -54,6 +55,8 @@ from app_v2.schemas import (
     JudgementItemCreateRequest,
     LogEventRequest,
     MasterPipelineRequest,
+    VisualTableTarget,
+    EvidenceCropRequest,
     RegisterFilesRequest,
     RasterReviewRequest,
     RevalidationStatusRequest,
@@ -343,6 +346,7 @@ def create_app(
     auth_rate_limiter: AuthRateLimiter | None = None,
     tls_config: LocalTLSConfig | None = None,
     production_guard: bool | None = None,
+    docling_factory: Any | None = None,
 ) -> FastAPI:
     """Construct the secured v2 FastAPI app.
 
@@ -404,8 +408,17 @@ def create_app(
                 embedder=embedder,
                 backend=vector_backend,
             )
-            app.state.pipeline = MasterPipeline(db, app.state.semantic)
-            yield
+            try:
+                from app_v2.docling_adapter import LocalDoclingTableAdapter
+                app.state.docling = docling_factory(db) if docling_factory else LocalDoclingTableAdapter(db)
+            except ImportError:
+                app.state.docling = None
+            app.state.pipeline = MasterPipeline(db, app.state.semantic, docling=app.state.docling)
+            app.state.jobs = BoundedJobManager(db)
+            try:
+                yield
+            finally:
+                app.state.jobs.shutdown(wait=True,cancel_futures=True)
 
     app = FastAPI(
         title="NHAI DPR Review Platform API (v2 Secured)",
@@ -424,17 +437,80 @@ def create_app(
     reviewer_role = require_roles("admin", "reviewer")
     admin_only = require_roles("admin")
 
+    def execute_pipeline(pipeline,run_id,req):
+        return pipeline.run(run_id,file_ids=req.file_ids,ocr=req.ocr,semantic=req.semantic,
+            max_ocr_pages=req.max_ocr_pages,max_passages=req.max_passages,
+            schedule_pairs=[(x.left_file_id,x.right_file_id) for x in req.schedule_pairs],
+            rule_targets=[(x.requirement_id,x.file_id) for x in req.rule_targets],max_findings=req.max_findings,
+            gis_checks=[x.model_dump() for x in req.gis_checks],visual_tables=[x.model_dump() for x in req.visual_tables])
+
+    @app.post("/api/runs/{run_id}/jobs/pipeline",status_code=202)
+    def enqueue_pipeline(run_id: str, request: Request, body: MasterPipelineRequest | None = None,
+                         principal: Principal = Depends(writer_role)) -> dict[str,Any]:
+        authorize_run(principal,run_id)
+        req=body or MasterPipelineRequest()
+        pipeline=request.app.state.pipeline
+        def work(progress):
+            progress(0,1,"pipeline_started")
+            result=execute_pipeline(pipeline,run_id,req)
+            progress(1,1,"pipeline_finished")
+            return result
+        try:
+            return request.app.state.jobs.submit(run_id,"master_pipeline",work,track_run_stage=False)
+        except JobConflictError as exc:
+            raise HTTPException(status_code=409,detail="Pipeline job already active for run") from exc
+        except JobQueueFullError as exc:
+            raise HTTPException(status_code=429,detail="Background job queue is full") from exc
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/runs/{run_id}/jobs/{job_id}")
+    def job_status(run_id: str, job_id: str, request: Request,
+                   principal: Principal = Depends(any_role)) -> dict[str,Any]:
+        authorize_run(principal,run_id)
+        try:
+            return request.app.state.jobs.get_job(run_id,job_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/docling/status")
+    def docling_status(request: Request, principal: Principal = Depends(any_role)):
+        adapter=request.app.state.docling
+        if adapter is None:return {"available":False,"offline_only":True}
+        result=adapter.status();result.pop("artifacts_path",None);return result
+
+    @app.post("/api/runs/{run_id}/files/{file_id}/evidence-crop")
+    def evidence_crop(run_id: str,file_id: str,body: EvidenceCropRequest,
+                      principal: Principal = Depends(writer_role),db: DPRDatabase = Depends(get_db)):
+        authorize_run(principal,run_id)
+        try:
+            from app_v2.evidence_crops import EvidenceCropper
+            return EvidenceCropper(db).crop_pdf_region(run_id,file_id,**body.model_dump())
+        except ImportError as exc:
+            raise HTTPException(status_code=503,detail="PDF renderer unavailable") from exc
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.post("/api/runs/{run_id}/visual-tables")
+    def visual_tables(run_id: str,request: Request,body: VisualTableTarget,
+                      principal: Principal = Depends(writer_role)):
+        authorize_run(principal,run_id)
+        if not body.start_page<=body.end_page or body.end_page-body.start_page+1>20:
+            raise HTTPException(status_code=400,detail="Select up to 20 consecutive pages")
+        adapter=request.app.state.docling
+        if adapter is None:raise HTTPException(status_code=503,detail="PDF renderer unavailable")
+        try:
+            return adapter.extract_tables(run_id,**body.model_dump())
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
     @app.post("/api/runs/{run_id}/pipeline/start")
     def start_master_pipeline(run_id: str, request: Request, body: MasterPipelineRequest | None = None,
                               principal: Principal = Depends(writer_role)) -> dict[str, Any]:
         authorize_run(principal, run_id)
         req = body or MasterPipelineRequest()
         try:
-            return request.app.state.pipeline.run(run_id, file_ids=req.file_ids, ocr=req.ocr,
-                semantic=req.semantic, max_ocr_pages=req.max_ocr_pages, max_passages=req.max_passages,
-                schedule_pairs=[(x.left_file_id,x.right_file_id) for x in req.schedule_pairs],
-                rule_targets=[(x.requirement_id,x.file_id) for x in req.rule_targets], max_findings=req.max_findings,
-                gis_checks=[x.model_dump() for x in req.gis_checks])
+            return execute_pipeline(request.app.state.pipeline,run_id,req)
         except PipelineBusy as exc:
             raise HTTPException(status_code=409,detail="Another master pipeline is active") from exc
         except Exception as exc:

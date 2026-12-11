@@ -6,6 +6,258 @@
     "version": "0.3.0"
   },
   "paths": {
+    "/api/runs/{run_id}/jobs/pipeline": {
+      "post": {
+        "summary": "Enqueue Pipeline",
+        "operationId": "enqueue_pipeline_api_runs__run_id__jobs_pipeline_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MasterPipelineRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Enqueue Pipeline Api Runs  Run Id  Jobs Pipeline Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/jobs/{job_id}": {
+      "get": {
+        "summary": "Job Status",
+        "operationId": "job_status_api_runs__run_id__jobs__job_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Job Status Api Runs  Run Id  Jobs  Job Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/docling/status": {
+      "get": {
+        "summary": "Docling Status",
+        "operationId": "docling_status_api_docling_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/runs/{run_id}/files/{file_id}/evidence-crop": {
+      "post": {
+        "summary": "Evidence Crop",
+        "operationId": "evidence_crop_api_runs__run_id__files__file_id__evidence_crop_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "File Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceCropRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/visual-tables": {
+      "post": {
+        "summary": "Visual Tables",
+        "operationId": "visual_tables_api_runs__run_id__visual_tables_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisualTableTarget"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs/{run_id}/pipeline/start": {
       "post": {
         "summary": "Start Master Pipeline",
@@ -2965,6 +3217,56 @@
         ],
         "title": "EvaluateRuleRequest"
       },
+      "EvidenceCropRequest": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "maximum": 1500.0,
+            "minimum": 1.0,
+            "title": "Page"
+          },
+          "bbox": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox"
+          },
+          "coord_space": {
+            "type": "string",
+            "enum": [
+              "pdf_points",
+              "pdf_bottom_left",
+              "normalized"
+            ],
+            "title": "Coord Space",
+            "default": "pdf_points"
+          },
+          "scale": {
+            "type": "number",
+            "maximum": 3.0,
+            "minimum": 0.5,
+            "title": "Scale",
+            "default": 2.0
+          },
+          "source_label": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source Label",
+            "default": "crop_a"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "page",
+          "bbox"
+        ],
+        "title": "EvidenceCropRequest"
+      },
       "ExtractionRecordInput": {
         "properties": {
           "file_id": {
@@ -3428,6 +3730,14 @@
             "type": "array",
             "maxItems": 20,
             "title": "Gis Checks"
+          },
+          "visual_tables": {
+            "items": {
+              "$ref": "#/components/schemas/VisualTableTarget"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Visual Tables"
           },
           "max_findings": {
             "type": "integer",
@@ -4282,6 +4592,41 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VisualTableTarget": {
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "File Id"
+          },
+          "start_page": {
+            "type": "integer",
+            "maximum": 1500.0,
+            "minimum": 1.0,
+            "title": "Start Page",
+            "default": 1
+          },
+          "end_page": {
+            "type": "integer",
+            "maximum": 1500.0,
+            "minimum": 1.0,
+            "title": "End Page"
+          },
+          "crop_tables": {
+            "type": "boolean",
+            "title": "Crop Tables",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "file_id",
+          "end_page"
+        ],
+        "title": "VisualTableTarget"
       }
     },
     "securitySchemes": {

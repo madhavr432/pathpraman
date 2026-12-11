@@ -93,7 +93,7 @@ def _bounded_scale(clip: pymupdf.Rect, requested_scale: float) -> float:
     h = max(1.0, float(clip.height))
     side_cap = min(MAX_CROP_SIDE_PX / w, MAX_CROP_SIDE_PX / h)
     area_cap = math.sqrt(MAX_CROP_PIXELS / (w * h))
-    return max(0.1, min(float(requested_scale), side_cap, area_cap))
+    return min(float(requested_scale), side_cap * 0.999, area_cap * 0.999)
 
 
 class EvidenceCropper:
@@ -149,6 +149,7 @@ class EvidenceCropper:
                 )
                 if pix.width < 1 or pix.height < 1:
                     raise ValueError("Rendered crop has empty dimensions")
+                if max(pix.width,pix.height)>MAX_CROP_SIDE_PX or pix.width*pix.height>MAX_CROP_PIXELS:raise ValueError("Crop exceeds pixel budget")
                 png_bytes = pix.tobytes("png")
 
             png_sha256 = hashlib.sha256(png_bytes).hexdigest()

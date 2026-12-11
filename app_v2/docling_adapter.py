@@ -200,7 +200,7 @@ class LocalDoclingTableAdapter:
 
             try:
                 converter = self._get_converter()
-            except (FileNotFoundError, OSError, RuntimeError):
+            except (ImportError, FileNotFoundError, OSError, RuntimeError):
                 return self._unavailable_response(file_id)
 
             if self._converter_factory is not None:
@@ -222,7 +222,7 @@ class LocalDoclingTableAdapter:
                         page_range=(start_page, eff_end),
                         max_num_pages=MAX_DOCLING_PAGES,
                     )
-                except (FileNotFoundError, OSError):
+                except (ImportError, FileNotFoundError, OSError, RuntimeError):
                     return self._unavailable_response(file_id)
 
             tables = self._normalize_tables(
@@ -243,6 +243,7 @@ class LocalDoclingTableAdapter:
                 ],
             }
             content = js(payload).encode("utf-8")
+            if len(content)>10*1024*1024:raise ValueError("Visual table artifact exceeds 10 MiB budget")
             rel = f"extracted/{file_id}-docling-p{start_page}-{eff_end}.json"
             dest = path_in(self.db.op.run_root(run_id), rel)
             if dest.exists():
@@ -352,7 +353,7 @@ class LocalDoclingTableAdapter:
                     crop_rel = crop_meta["evidence_relative_path"]
                     bbox = crop_meta["bbox_pdf_points"]
                 except Exception as exc:
-                    crop_error = str(exc)
+                    crop_error = "Crop unavailable; inspect source coordinates locally"
 
             normalized.append(
                 {

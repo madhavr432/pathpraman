@@ -190,6 +190,21 @@ class GISCheckRequest(BoundedModel):
     tolerance: float = Field(..., gt=0, le=100000)
 
 
+class VisualTableTarget(BoundedModel):
+    file_id: str = Field(..., min_length=1, max_length=128)
+    start_page: int = Field(default=1, ge=1, le=1500)
+    end_page: int = Field(..., ge=1, le=1500)
+    crop_tables: bool = True
+
+
+class EvidenceCropRequest(BoundedModel):
+    page: int = Field(..., ge=1, le=1500)
+    bbox: list[float] = Field(..., min_length=4, max_length=4)
+    coord_space: Literal["pdf_points", "pdf_bottom_left", "normalized"] = "pdf_points"
+    scale: float = Field(default=2.0, ge=0.5, le=3.0)
+    source_label: str = Field(default="crop_a", min_length=1, max_length=128)
+
+
 class MasterPipelineRequest(BoundedModel):
     file_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
     ocr: bool = True
@@ -199,6 +214,7 @@ class MasterPipelineRequest(BoundedModel):
     schedule_pairs: list[ScheduleCompareRequest] = Field(default_factory=list, max_length=30)
     rule_targets: list[PipelineRuleTarget] = Field(default_factory=list, max_length=50)
     gis_checks: list[GISCheckRequest] = Field(default_factory=list, max_length=20)
+    visual_tables: list[VisualTableTarget] = Field(default_factory=list, max_length=10)
     max_findings: int = Field(default=2000, ge=1, le=2000)
 
 
