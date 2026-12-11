@@ -1,0 +1,39 @@
+# NHAI DPR Review Platform v2 — API & Integration Contract
+
+Local loopback-only FastAPI contract backed by `dpr_database_v2` (`DPRDatabase`, `VectorRepository`, `EngineeringValidation`, `LocalIngestion`, `FindingsGenerator`).
+
+## 1. Authentication & Authorization
+- **Fail-closed default:** All `/api/*` endpoints require `Authorization: Bearer <token>` (provisioned locally via `python -m app_v2.provision_tokens` or validated OIDC JWT). Only `GET /health` is public with minimal metadata.
+- **Reviewer identity:** Derived strictly from the verified bearer principal (`principal_id`); `X-Reviewer-Id` headers are ignored.
+- **Roles:** `admin`, `reviewer`, `ingestion`, `service`, `read-only` — all endpoints enforce `run_id` scope (`*` or assigned run IDs).
+
+## 2. Document Intake, Extraction & Findings Flow (Writer Scope: `admin`, `ingestion`, `service`)
+1. `POST /api/runs` (requires wildcard `*` scope) → create run (`HAM | EPC | Unknown`).
+2. `POST /api/runs/{run_id}/uploads` (`multipart/form-data`, field `file`):
+   - Supported extensions: `.pdf`, `.xlsx`, `.pptx`, `.kmz`, `.kml` (max 10 MiB per file).
+   - Rejects directory traversal, empty files, and unsupported extensions (`400`); rejects oversize (`413`).
+   - Stores under `runs/<run_id>/uploads/<uuid>_<safe_stem><ext>` (never overwrites) and hashes bytes server-side (`sha256`).
+   - Returns `{run_id, file_id, original_name, relative_path, extension, size_bytes, sha256, ingestion_status}`.
+3. `POST /api/runs/{run_id}/files/{file_id}/extract`:
+   - Operates strictly on a registered `file_id` (no arbitrary filesystem paths).
+   - Runs `LocalIngestion(db).extract(run_id, file_id)` and updates stage (`extraction`).
+   - Returns `{file_id, status, summary, warnings, artifact, review_required: true}`. Status is `uncertain` or `protected` for partial/locked files; never infers units or chainage basis.
+4. `POST /api/runs/{run_id}/engineering/{cost-checks|total-checks|geometry-checks|evaluate-rule}`:
+   - Executes deterministic `EngineeringValidation` checks and persists `comparison_results`.
+   - Returns `officer_review_required: true`, `approval_status: "pending_officer_review"`.
+5. `POST /api/runs/{run_id}/findings/generate`:
+   - Optional body `{comparison_ids?: string[], limit?: 1..2000}`.
+   - Runs `FindingsGenerator(db).generate(...)` to convert persisted `difference` comparisons into pending `tier_1` findings linked to verified source locators.
+   - Returns `{created, finding_ids, reused, skipped, remaining, review_required: true, approval_status: "pending_officer_review"}`.
+
+## 3. Review & Export Flow
+- `GET /api/runs/{run_id}/findings` / `GET /api/runs/{run_id}/visual-queue` (Read scope)
+- `PATCH /api/findings/{finding_id}/decision` (`admin` / `reviewer`)
+- `GET /api/runs/{run_id}/findings/{finding_id}/crop` (Read scope)
+- `GET /api/runs/{run_id}/export` (Read scope → JSON payload from `export_findings_json`)
+- `GET /api/runs/{run_id}/export/pdf` (Read scope → `application/pdf` rendered locally via ReportLab with `"Page X of Y"`, source locators, and `"NO ENGINEERING APPROVAL"` disclaimer)
+- `POST /api/runs/{run_id}/semantic/index` (Writer scope) & `POST /api/runs/{run_id}/semantic/search` (Read scope)
+
+## 4. Master processing (CG-011)
+- POST /api/runs/{run_id}/pipeline/start (writer scope): execute the selected registered files in a bounded local pipeline. Empty body uses defaults. Optional file_ids, ocr, semantic, max_ocr_pages, max_passages, max_findings, schedule_pairs and rule_targets. See MASTER_PIPELINE.md.
+- GET /api/runs/{run_id}/pipeline/status (read scope): durable stage journal, file progress, counts, warnings and review status. Check body status rather than assuming HTTP 200 means completion. Single-process synchronous execution; no simultaneous master jobs, no automatic resume. Export using existing JSON/PDF routes.
