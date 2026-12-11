@@ -85,12 +85,22 @@ class EngineeringValidation:
             rule=self.db.op.one("SELECT * FROM requirements WHERE run_id=? AND requirement_id=?",(run_id,requirement_id))
             if rule["verification_status"]!="verified" or rule["applicability"]!="applicable" or not all(rule[k] for k in ("edition_year","clause_ref","authoritative_source","units")):
                 return {"status":"not_evaluated","reason":"Rule not verified/applicable with complete citation and units","results":[]}
-            # Contract exceptions require separately resolved approved applicability, not guessed precedence.
-            if rule["exception_source"]:
-                return {"status":"not_evaluated","reason":"Contract exception requires explicit resolution","results":[]}
             from .rule_registry import validate_logic
             from .local_ingestion import verified_bytes
             cfg=parse(rule["rule_logic_json"])
+            # Contract exceptions require separately resolved approved applicability, not guessed precedence.
+            if rule["exception_source"]:
+                exc_res=cfg.get("_exception_resolution") if isinstance(cfg,dict) else None
+                if isinstance(exc_res,dict) and exc_res.get("status")=="approved" and exc_res.get("approved_by") and exc_res.get("exception_file_id") and exc_res.get("exception_locator"):
+                    try:
+                        exc_file=self.db.op.file(run_id,exc_res["exception_file_id"])
+                        if exc_file["ingestion_status"]=="processed":
+                            _,_=verified_bytes(self.db,run_id,exc_file["file_id"])
+                            if exc_res.get("exception_sha256")==exc_file["sha256"]:
+                                return {"status":"exception","reason":"Verified contract exception applies","exception_source":rule["exception_source"],"exception_locator":exc_res["exception_locator"],"results":[]}
+                    except Exception:
+                        pass
+                return {"status":"not_evaluated","reason":"Contract exception requires explicit resolution","results":[]}
             table,param,op,lo,hi,context=validate_logic(cfg,rule["units"],stored=True)
             if cfg.get("rule_source_type")=="curated_registry" and not cfg.get("standard_file_id"):
                 target_file,_=verified_bytes(self.db,run_id,file_id)

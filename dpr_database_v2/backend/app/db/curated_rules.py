@@ -105,7 +105,68 @@ CURATED_IRC_RULES: tuple[dict[str, Any], ...] = (
             "standard_locator": "IRC:SP:84-2019 Cl. 2.4 (Min 7.0 m Carriageway Width per Direction)",
         },
     },
+    {
+        "requirement_id": "IRC-SP84-PS-1500",
+        "standard_title": "IRC:SP:84-2019 Minimum Paved Shoulder Width (1.5 m)",
+        "edition_year": "2019",
+        "clause_ref": "IRC:SP:84-2019 Cl. 2.6",
+        "units": "m",
+        "verification_status": "verified",
+        "applicability": "applicable",
+        "authoritative_source": "IRC:SP:84-2019 Manual of Specifications and Standards for Four Laning of Highways",
+        "exception_source": None,
+        "approval_note": "Curated NHAI Hackathon baseline rule verifying 1.5 m minimum paved shoulder width on 4-lane highways.",
+        "rule_logic": {
+            "rule_source_type": "curated_registry",
+            "table": "tcs_rows",
+            "parameter": "width_m",
+            "operator": "min",
+            "minimum": 1.5,
+            "context": {
+                "road_element": "Paved Shoulder",
+                "chainage_basis": "Design",
+            },
+            "standard_locator": "IRC:SP:84-2019 Cl. 2.6 (Min 1.5 m Paved Shoulder Width)",
+        },
+    },
 )
+
+# Proposed rules left pending verification because authoritative clause tables,
+# terrain/context discriminators, or analytical schema columns are not yet verified.
+PENDING_VERIFICATION_RULES: tuple[dict[str, Any], ...] = (
+    {
+        "requirement_id": "IRC-SP84-VCR-KVALUE",
+        "standard_title": "Vertical Curve K-Value Check",
+        "proposed_standard": "IRC:SP:84-2019",
+        "verification_status": "pending_verification",
+        "reason": "curve_rows schema lacks a k_value column and authoritative K-value tables/clauses are not bundled in repo.",
+        "required_inputs": ["k_value", "curve_type", "design_speed_kmph"],
+    },
+    {
+        "requirement_id": "IRC-SP84-MEDIAN-WIDTH",
+        "standard_title": "Minimum Median Width Check",
+        "proposed_standard": "IRC:SP:84-2019",
+        "verification_status": "pending_verification",
+        "reason": "Median width depends on median type (raised/depressed/flush), urban vs rural, and structure approaches; no single universal threshold applies.",
+        "required_inputs": ["median_width_m", "median_type", "terrain_or_land_use"],
+    },
+    {
+        "requirement_id": "IRC-SP84-DESIGN-SPEED",
+        "standard_title": "Design Speed & Terrain Applicability Check",
+        "proposed_standard": "IRC:SP:84-2019",
+        "verification_status": "pending_verification",
+        "reason": "Ruling vs minimum design speed depends on terrain class and approved Schedule D deviations not yet modeled in tcs_rows/curve_rows.",
+        "required_inputs": ["design_speed_kmph", "terrain_class", "schedule_d_exception"],
+    },
+)
+
+
+def list_curated_rules_catalog() -> dict[str, list[dict[str, Any]]]:
+    """Return both executable curated rules and pending-verification rules."""
+    return {
+        "executable": [dict(r) for r in CURATED_IRC_RULES],
+        "pending_verification": [dict(r) for r in PENDING_VERIFICATION_RULES],
+    }
 
 DEFAULT_JUDGEMENT_ITEMS: tuple[tuple[str, str, str, str], ...] = (
     (

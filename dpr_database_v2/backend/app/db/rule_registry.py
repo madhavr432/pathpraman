@@ -9,7 +9,7 @@ from .pdf_io import read_pdf_info
 def validate_logic(cfg,units,*,stored=False):
     if not isinstance(cfg,dict):raise ValueError("Numeric rule object required")
     allowed={"table","parameter","operator","minimum","maximum","context","standard_file_id","standard_locator","rule_source_type"}
-    if stored:allowed.add("_review")
+    if stored:allowed.update({"_review","_exception_resolution"})
     if set(cfg)-allowed:raise ValueError("Unknown or reserved rule fields")
     table=cfg.get("table");param=cfg.get("parameter");op=cfg.get("operator")
     if not isinstance(table,str) or table not in PARAMETERS or not isinstance(param,str) or param not in PARAMETERS[table] or op not in ("min","max","range"):raise ValueError("Unsupported rule table, parameter or operator")
