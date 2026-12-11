@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,17 @@ from dpr_database_v2.backend.app.db.nh753b_hygiene import (
     scan_pdf_metadata_leaks,
     scan_pptx_deck,
     scan_workbook_hygiene,
+)
+from dpr_database_v2.backend.app.db.engineering_checks_ext import (
+    check_pptx_slide_36_vs_39_length,
+    extract_dpr_corridor_lengths,
+    extract_dpr_structure_counts,
+    extract_pavement_traffic_summary,
+    extract_pptx_structure_counts,
+    reconcile_alignment_lengths,
+    reconcile_pavement_traffic,
+    reconcile_structure_counts,
+    summarize_schedule_design_length,
 )
 from dpr_database_v2.backend.app.db.schedule_parsers import (
     check_chainage_compatibility,
@@ -312,7 +324,11 @@ def run_hygiene_and_domain_scanners(
     pptx_lengths: list[dict[str, Any]] = []
     all_cost_figures: list[dict[str, Any]] = []
     parsed_schedule_groups: list[list[dict[str, Any]]] = []
+    corridor_length_entries: list[dict[str, Any]] = []
+    structure_count_entries: list[dict[str, Any]] = []
+    pavement_entries: list[dict[str, Any]] = []
     primary_kmz: dict[str, Any] | None = None
+    soffice_available = bool(shutil.which("soffice") or shutil.which("libreoffice"))
 
     for fid in sorted(valid_ids - standard_ids):
         info = manifest[fid]
@@ -342,6 +358,20 @@ def run_hygiene_and_domain_scanners(
                     sched_parsed = parse_tcs_pdf_pages(pages_map, fname, file_id=fid)
                 if sched_parsed.get("schedule_rows"):
                     parsed_schedule_groups.append(sched_parsed["schedule_rows"])
+                    design_len = summarize_schedule_design_length(
+                        sched_parsed["schedule_rows"], file_name=fname, file_id=fid
+                    )
+                    if design_len:
+                        corridor_length_entries.append(design_len)
+                corridor_length_entries.extend(
+                    extract_dpr_corridor_lengths(pages_map, fname, file_id=fid)
+                )
+                structure_count_entries.extend(
+                    extract_dpr_structure_counts(pages_map, fname, file_id=fid)
+                )
+                pavement_entries.extend(
+                    extract_pavement_traffic_summary(pages_map, fname, file_id=fid)
+                )
 
         elif ext in (".pptx", ".ppt"):
             try:
@@ -353,16 +383,26 @@ def run_hygiene_and_domain_scanners(
             for entry in ppt_res["reported_lengths_km"]:
                 pptx_lengths.append({**entry, "file_id": fid})
             all_cost_figures.extend(ppt_res.get("cost_figures") or [])
+            try:
+                structure_count_entries.extend(extract_pptx_structure_counts(data, fname, file_id=fid))
+            except Exception:
+                pass
             _save_many(ppt_res["findings"], fid)
 
         elif ext == ".xlsx":
             try:
                 wb_res = scan_workbook_hygiene(
-                    data, fname, libreoffice_recalc=False, run_id=run_id, file_id=fid
+                    data, fname, libreoffice_recalc=soffice_available, run_id=run_id, file_id=fid
                 )
             except Exception:
                 warnings("Workbook hygiene scan failed; inspect XLSX manually")
                 continue
+            summary.setdefault("libreoffice_recalc", {})[fname] = wb_res["recalc_status"]
+            if wb_res["recalc_status"] != "recalculated":
+                warnings(
+                    f"LibreOffice recalculation not available/completed ({wb_res['recalc_status']}); "
+                    "cached Excel values should not be assumed fresh"
+                )
             counts["workbook_leaks"] += len(wb_res["leaks"])
             counts["workbook_errors_scanned"] += len(wb_res["errors"])
             existing_cost_errors = _existing_cost_error_cells(db, run_id, fid)
@@ -458,6 +498,29 @@ def run_hygiene_and_domain_scanners(
                 if compat["findings"]:
                     anchor_sched_fid = str(parsed_schedule_groups[i][0]["file_id"])
                     _save_many(compat["findings"], anchor_sched_fid)
+
+    if primary_kmz and corridor_length_entries:
+        len_rec = reconcile_alignment_lengths(primary_kmz, corridor_length_entries, run_id=run_id)
+        summary["alignment_length_reconciliation"] = len(len_rec["comparisons"])
+        if len_rec["findings"]:
+            _save_many(len_rec["findings"], str(primary_kmz["file_id"]))
+
+    if pptx_lengths:
+        s36_39 = check_pptx_slide_36_vs_39_length(pptx_lengths, run_id=run_id)
+        if s36_39["findings"]:
+            _save_many(s36_39["findings"], str(pptx_lengths[0]["file_id"]))
+
+    if structure_count_entries:
+        str_rec = reconcile_structure_counts(structure_count_entries, run_id=run_id)
+        summary["structure_count_reconciliation"] = len(str_rec["comparisons"])
+        if str_rec["findings"]:
+            _save_many(str_rec["findings"], str(structure_count_entries[0]["file_id"]))
+
+    if pavement_entries:
+        pav_rec = reconcile_pavement_traffic(pavement_entries, run_id=run_id)
+        summary["pavement_traffic_reconciliation"] = len(pav_rec["comparisons"])
+        if pav_rec["findings"]:
+            _save_many(pav_rec["findings"], str(pavement_entries[0]["file_id"]))
 
     files_list = [
         {"file_id": fid, "file_name": Path(manifest[fid]["relative_path"]).name}
