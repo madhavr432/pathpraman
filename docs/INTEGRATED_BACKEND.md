@@ -11,3 +11,6 @@ This local integration branch combines the GIS and extraction feature branches w
 
 ### Integration checks
 Synthetic tests exercise both visual extraction availability states, authorized upload, crop, role restrictions, queue submission and job status, run isolation, pipeline status preservation, retry flags and failed pipeline report on source tampering. No private inputs used. Local integration commits require owner-reviewed pull request before merge. No direct main push.
+
+### CG-019 offline model and memory update
+The local Docling adapter now requires actual layout and TableFormer weight directories, uses CPU-only two-thread defaults, single-page/batch processing, a 50 MiB PDF cap and a document timeout. It checks current process memory and available RAM before inference; low or unavailable telemetry defers real model execution. This is a preflight guard, not an OS-enforced memory or runtime limit. Install the optional `requirements-docling.txt` and configure locally downloaded artifacts explicitly. Model weights are excluded from Git. A successful status probe is not proof of inference accuracy. Docling and embedding/OCR jobs should be scheduled serially on constrained hosts.

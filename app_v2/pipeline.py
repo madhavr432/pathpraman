@@ -175,7 +175,7 @@ class MasterPipeline:
                     try:
                         result=self.docling.extract_tables(run,fid,start_page=t["start_page"],end_page=t["end_page"],crop_tables=t["crop_tables"])
                         if not result.get("available"):
-                            counts["visual_targets_deferred"]+=1;warn("Offline Docling models unavailable; visual tables deferred");continue
+                            counts["visual_targets_deferred"]+=1;warn("Docling memory budget deferred visual tables" if result.get("status")=="deferred" else "Offline Docling models unavailable; visual tables deferred");continue
                         counts["visual_targets_processed"]+=1;counts["visual_table_candidates"]+=result["table_count"]
                         warn("Visual table candidates require domain verification")
                         report.setdefault("visual_artifacts",[]).append({"file_id":fid,"artifact":result["artifact"],"table_count":result["table_count"]})
