@@ -219,6 +219,11 @@ class MasterPipelineRequest(BoundedModel):
     gis_checks: list[GISCheckRequest] = Field(default_factory=list, max_length=20)
     visual_tables: list[VisualTableTarget] = Field(default_factory=list, max_length=10)
     max_findings: int = Field(default=2000, ge=1, le=2000)
+    audit_profile: Literal["standard", "full_dpr"] = "standard"
+    hygiene: bool = False
+    cad_vlm: bool = False
+    seed_curated_rules: bool = False
+    max_vlm_pages: int = Field(default=5, ge=0, le=50)
 
 
 class RasterReviewRequest(BoundedModel):

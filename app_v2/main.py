@@ -370,6 +370,7 @@ def create_app(
     tls_config: LocalTLSConfig | None = None,
     production_guard: bool | None = None,
     docling_factory: Any | None = None,
+    vlm_factory: Any | None = None,
     max_upload_bytes: int | None = None,
 ) -> FastAPI:
     """Construct the secured v2 FastAPI app.
@@ -438,7 +439,7 @@ def create_app(
                 app.state.docling = docling_factory(db) if docling_factory else LocalDoclingTableAdapter(db)
             except ImportError:
                 app.state.docling = None
-            app.state.pipeline = MasterPipeline(db, app.state.semantic, docling=app.state.docling)
+            app.state.pipeline = MasterPipeline(db, app.state.semantic, docling=app.state.docling, vlm_factory=vlm_factory)
             app.state.jobs = BoundedJobManager(db)
             try:
                 yield
@@ -467,7 +468,9 @@ def create_app(
             max_ocr_pages=req.max_ocr_pages,max_passages=req.max_passages,
             schedule_pairs=[(x.left_file_id,x.right_file_id) for x in req.schedule_pairs],
             rule_targets=[(x.requirement_id,x.file_id) for x in req.rule_targets],max_findings=req.max_findings,
-            gis_checks=[x.model_dump() for x in req.gis_checks],visual_tables=[x.model_dump() for x in req.visual_tables])
+            gis_checks=[x.model_dump() for x in req.gis_checks],visual_tables=[x.model_dump() for x in req.visual_tables],
+            audit_profile=req.audit_profile,hygiene=req.hygiene,cad_vlm=req.cad_vlm,
+            seed_curated_rules=req.seed_curated_rules,max_vlm_pages=req.max_vlm_pages)
 
     @app.post("/api/runs/{run_id}/jobs/pipeline",status_code=202)
     def enqueue_pipeline(run_id: str, request: Request, body: MasterPipelineRequest | None = None,

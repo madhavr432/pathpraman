@@ -10,9 +10,9 @@ from dpr_database_v2.backend.app.db.local_ingestion import verified_bytes,Protec
 class PipelineBusy(RuntimeError): pass
 
 class MasterPipeline:
-    def __init__(self,db,semantic,ocr_factory=None,docling=None):
+    def __init__(self,db,semantic,ocr_factory=None,docling=None,vlm_factory=None):
         self.db=db;self.semantic=semantic;self._gate=threading.Lock();self._active=None
-        self.ocr_factory=ocr_factory;self.docling=docling
+        self.ocr_factory=ocr_factory;self.docling=docling;self.vlm_factory=vlm_factory
     def _journal(self,run):
         if str(uuid.UUID(run))!=run:raise ValueError("Invalid run identifier")
         return path_in(self.db.root,"runs/"+run+"/extracted/master-pipeline.json")
@@ -24,12 +24,18 @@ class MasterPipeline:
             value["status"]="interrupted";value["retry_required"]=True
         return value
     def run(self,run,*,file_ids=None,ocr=True,semantic=True,max_ocr_pages=10,max_passages=100,
-            schedule_pairs=None,rule_targets=None,max_findings=2000,gis_checks=None,visual_tables=None):
+            schedule_pairs=None,rule_targets=None,max_findings=2000,gis_checks=None,visual_tables=None,
+            audit_profile="standard",hygiene=False,cad_vlm=False,seed_curated_rules=False,max_vlm_pages=5):
         if not self._gate.acquire(blocking=False):raise PipelineBusy("Another master pipeline is active")
         self._active=run
         try:
-            for val,lo,hi in ((max_ocr_pages,0,50),(max_passages,0,1000),(max_findings,1,2000)):
+            if audit_profile not in ("standard","full_dpr"):raise ValueError("Unsupported audit_profile")
+            for val,lo,hi in ((max_ocr_pages,0,50),(max_passages,0,1000),(max_findings,1,2000),(max_vlm_pages,0,50)):
                 if type(val) is not int or not lo<=val<=hi:raise ValueError("Pipeline budget outside supported bounds")
+            full_dpr = audit_profile == "full_dpr"
+            run_hygiene = bool(hygiene or full_dpr)
+            run_cad_vlm = bool(cad_vlm or full_dpr)
+            run_seed_rules = bool(seed_curated_rules or full_dpr)
             self.db.get_run(run)
             # Initialize semantic outside DB lock to avoid init-lock/DB-lock inversion.
             semantic_ready=False; semantic_reason=None
@@ -39,9 +45,9 @@ class MasterPipeline:
                     try:self.semantic._get_repo();semantic_ready=True
                     except Exception:semantic_reason="Semantic initialization failed"
             with self.db.lock:
-                return self._run_locked(run,file_ids,ocr,semantic,semantic_ready,semantic_reason,max_ocr_pages,max_passages,schedule_pairs or [],rule_targets or [],max_findings,gis_checks or [],visual_tables or [])
+                return self._run_locked(run,file_ids,ocr,semantic,semantic_ready,semantic_reason,max_ocr_pages,max_passages,schedule_pairs or [],rule_targets or [],max_findings,gis_checks or [],visual_tables or [],audit_profile,run_hygiene,run_cad_vlm,run_seed_rules,max_vlm_pages)
         finally:self._active=None;self._gate.release()
-    def _run_locked(self,run,file_ids,ocr_enabled,semantic_requested,semantic_ready,semantic_reason,ocr_budget,passage_budget,pairs,targets,limit,gis_checks,visual_tables):
+    def _run_locked(self,run,file_ids,ocr_enabled,semantic_requested,semantic_ready,semantic_reason,ocr_budget,passage_budget,pairs,targets,limit,gis_checks,visual_tables,audit_profile="standard",run_hygiene=False,run_cad_vlm=False,run_seed_rules=False,max_vlm_pages=5):
         db=self.db;db.get_run(run)
         manifest={f["file_id"]:f for f in db.list_files(run)}
         selected=list(manifest) if file_ids is None else list(file_ids)
@@ -73,7 +79,7 @@ class MasterPipeline:
             if rule["verification_status"]=="verified" and rule["applicability"]=="applicable" and isinstance(cfg,dict) and cfg.get("standard_file_id") in manifest:standard_ids.add(cfg["standard_file_id"])
         report=dict(run_id=run,attempt_id=str(uuid.uuid4()),status="processing",stage="initializing",files_total=len(selected),files_done=0,
                     files=[],warnings=[],counts={},comparisons={},findings={},review_required=True,approval_status="pending_officer_review",started_at=now())
-        journal=self._journal(run);counts=Counter();comparisons={};valid=set();hard_errors=0;ocr_engine=None;ocr_unavailable=False
+        journal=self._journal(run);counts=Counter();comparisons={};valid=set();hard_errors=0;ocr_engine=None;ocr_unavailable=False;pdf_texts_by_file={}
         def publish(stage,status="processing"):
             report.update(stage=stage,status=status,counts=dict(counts),updated_at=now())
             tmp=journal.with_suffix(".tmp");tmp.write_text(js(report),encoding="utf-8");os.replace(tmp,journal)
@@ -143,6 +149,8 @@ class MasterPipeline:
                             for doc in artifact.get("documents",[]):
                                 loc=doc.get("locator","");text=doc.get("text","")
                                 match=re.fullmatch(r"page (\d+)",loc);page=int(match.group(1)) if match else None
+                                if page and Path(f["relative_path"]).suffix.lower()==".pdf":
+                                    pdf_texts_by_file.setdefault(Path(f["relative_path"]).name,{})[page]=text
                                 if page and not text.strip():empty.append(page)
                                 elif text.strip():index(fid,text,loc,page)
                                 elif "candidate" in doc:index(fid,js(doc["candidate"]),loc,section="unverified_boq_candidate")
@@ -189,6 +197,22 @@ class MasterPipeline:
                             if tab.get("crop_warning"):counts["visual_crop_warnings"]+=1;warn("Some visual table crops unavailable")
                     except Exception:
                         counts["visual_targets_deferred"]+=1;warn("Visual table extraction failed or unavailable; inspect locally")
+            if run_seed_rules:
+                stage("curated_rules")
+                from dpr_database_v2.backend.app.db.curated_rules import seed_curated_rules_and_judgement
+                seed_stats=seed_curated_rules_and_judgement(db,run,seed_rules=True,seed_judgement=True)
+                counts["curated_rules_seeded"]+=seed_stats["rules_seeded"]
+                counts["judgement_items_seeded"]+=seed_stats["judgement_seeded"]
+                rules={r["requirement_id"]:r for r in db.op.rows("SELECT * FROM requirements WHERE run_id=?",(run,))}
+            if run_hygiene:
+                stage("hygiene")
+                from app_v2.full_dpr_runner import run_hygiene_and_domain_scanners
+                report["hygiene"]=run_hygiene_and_domain_scanners(db,run,manifest,valid,standard_ids,pdf_texts_by_file,warn,counts,max_findings_budget=limit)
+            if run_cad_vlm:
+                stage("cad_vlm")
+                from app_v2.full_dpr_runner import run_cad_cropbox_and_vlm
+                vlm_client=self.vlm_factory(db) if self.vlm_factory else None
+                report["cad_vlm"]=run_cad_cropbox_and_vlm(db,run,manifest,valid,standard_ids,vlm_client,max_vlm_pages,warn,counts)
             stage("engineering")
             v=EngineeringValidation(db)
             for fid in sorted(valid-standard_ids):
@@ -234,8 +258,9 @@ class MasterPipeline:
                 if rule["verification_status"]!="verified" or rule["applicability"]!="applicable":warn("Unverified or inapplicable rule deferred");continue
                 try:
                     cfg=json.loads(rule["rule_logic_json"]);std=cfg.get("standard_file_id")
-                    if not std:warn("Rule lacks registered standard");continue
-                    verified_bytes(db,run,std)
+                    is_curated=cfg.get("rule_source_type")=="curated_registry" and not std
+                    if not std and not is_curated:warn("Rule lacks registered standard");continue
+                    if std:verified_bytes(db,run,std)
                     result=v.evaluate_rule(run,rid,fid);add_results(result["results"])
                     if result["status"]!="evaluated":warn("A rule could not be evaluated")
                 except Exception:hard_errors+=1;warn("A registered rule check failed")
@@ -276,7 +301,7 @@ class MasterPipeline:
             report["findings"]["deferred"]=len(outstanding)-len(selected_differences)
             if report["findings"]["deferred"] or report["findings"]["skipped"]:warn("Some findings deferred or skipped")
             if counts["semantic_passages_deferred"] or counts["ocr_pages_deferred"]:warn("Processing budget reached or feature disabled")
-            report["retry_required"]=bool(hard_errors or (semantic_requested and not semantic_ready) or counts["semantic_errors"] or counts["ocr_errors"] or counts["semantic_passages_deferred"] or counts["ocr_pages_deferred"] or counts["gis_checks_deferred"] or counts["visual_targets_deferred"] or counts["visual_crop_warnings"] or report["findings"]["deferred"])
+            report["retry_required"]=bool(hard_errors or (semantic_requested and not semantic_ready) or counts["semantic_errors"] or counts["ocr_errors"] or counts["semantic_passages_deferred"] or counts["ocr_pages_deferred"] or counts["gis_checks_deferred"] or counts["visual_targets_deferred"] or counts["visual_crop_warnings"] or counts["vlm_pages_deferred"] or report["findings"]["deferred"])
             final="failed" if hard_errors else "completed_with_warnings" if report["warnings"] else "completed"
             db.update_run_stage(run,"master_pipeline",final,"Partial review; officer verification required" if final!="completed" else None)
             publish("finished",final)

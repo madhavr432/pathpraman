@@ -4296,6 +4296,37 @@
             "minimum": 1.0,
             "title": "Max Findings",
             "default": 2000
+          },
+          "audit_profile": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "full_dpr"
+            ],
+            "title": "Audit Profile",
+            "default": "standard"
+          },
+          "hygiene": {
+            "type": "boolean",
+            "title": "Hygiene",
+            "default": false
+          },
+          "cad_vlm": {
+            "type": "boolean",
+            "title": "Cad Vlm",
+            "default": false
+          },
+          "seed_curated_rules": {
+            "type": "boolean",
+            "title": "Seed Curated Rules",
+            "default": false
+          },
+          "max_vlm_pages": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Max Vlm Pages",
+            "default": 5
           }
         },
         "additionalProperties": false,

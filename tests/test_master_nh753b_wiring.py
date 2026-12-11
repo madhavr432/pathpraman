@@ -1,0 +1,255 @@
+"""End-to-end integration tests for audit_profile='full_dpr' wiring in MasterPipeline."""
+from __future__ import annotations
+
+import io
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from openpyxl import Workbook
+from PIL import Image
+from pptx import Presentation
+from pypdf import PdfReader, PdfWriter
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas
+
+from app_v2.main import create_app
+from app_v2.provision_tokens import provision_token
+from test_app_v2_semantic import _SyntheticEmbedding
+
+
+def _make_nh753b_pdf() -> bytes:
+    """Create synthetic Draft DPR PDF with metadata leak, blank Appendix A-IV, and wide raster CAD page."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=(595.0, 842.0))
+    # Page 1: substantive page
+    c.drawString(40.0, 780.0, "NH-753B Four Laning Project Draft DPR Main Report")
+    c.drawString(40.0, 760.0, "Length of corridor: 56.23 km in Design Chainage.")
+    c.showPage()
+    # Page 2: blank Appendix A-IV placeholder
+    c.drawString(40.0, 780.0, "Appendix A-IV")
+    c.drawString(40.0, 760.0, "Pavement Design Output")
+    c.showPage()
+    # Page 3: pure raster CAD drawing (zero vector text chars) to trigger CAD CropBox + VLM
+    c.setPageSize((2000.0, 1200.0))
+    img = Image.new("RGB", (64, 48), color=(30, 80, 140))
+    c.drawImage(ImageReader(img), 100.0, 400.0, width=400.0, height=300.0)
+    c.showPage()
+    c.save()
+
+    reader = PdfReader(io.BytesIO(buf.getvalue()))
+    writer = PdfWriter()
+    for page in reader.pages:
+        writer.add_page(page)
+    writer.add_metadata({"/Title": "Pipli Four Laning Template Report"})
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def _make_cost_and_curve_xlsx() -> bytes:
+    wb = Workbook()
+    recap = wb.active
+    recap.title = "RECAP Summary"
+    recap.append(["Item", "Amount (INR Cr)"])
+    recap.append(["Total Civil Cost", 1250.5])
+
+    hidden = wb.create_sheet("Old Working Sheet")
+    hidden.sheet_state = "hidden"
+    hidden["A1"] = "Pipli-Jodhpur Old Template"
+    hidden["B2"] = "=#REF!"
+
+    curve = wb.create_sheet("Curve Reports HCR")
+    curve.append(["Chainage", "Curve Type", "Design Speed", "Radius"])
+    # Radius 280 m at 100 km/h Design speed violates IRC:SP:84 Cl. 2.9.2 (min 400 m)
+    curve.append(["10+500", "HCR Design", 100, 280])
+
+    out = io.BytesIO()
+    wb.save(out)
+    wb.close()
+    return out.getvalue()
+
+
+def _make_patsc_pptx() -> bytes:
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[1])
+    slide.shapes.title.text = "PATSC Review - NH-20 Corridor"
+    slide.placeholders[1].text = "Total Project Length: 60.00 km (HAM)"
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
+
+def _make_alignment_kmz() -> bytes:
+    # Touching two segments ~10.0 km total so PPTX (60.00 km) vs KMZ (~10.0 km) differs.
+    kml = """<?xml version="1.0" encoding="UTF-8"?>
+<kml>
+  <Document>
+    <Folder>
+      <name>Centerline</name>
+      <Placemark>
+        <name>Seg 1</name>
+        <LineString><coordinates>73.0000,21.5000,0 73.0450,21.5000,0</coordinates></LineString>
+      </Placemark>
+      <Placemark>
+        <name>Seg 2</name>
+        <LineString><coordinates>73.0450,21.5000,0 73.0950,21.5000,0</coordinates></LineString>
+      </Placemark>
+    </Folder>
+  </Document>
+</kml>"""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("doc.kml", kml.encode("utf-8"))
+    return out.getvalue()
+
+
+class _FakeOnlineVLM:
+    def extract_crop_text(self, image_bytes: bytes, prompt: str = "") -> dict[str, object]:
+        return {
+            "status": "ok",
+            "model": "qwen2.5vl:3b",
+            "response": "TCS-II Carriageway 7.0 m (RHS)",
+        }
+
+
+class _FakeOfflineVLM:
+    def extract_crop_text(self, image_bytes: bytes, prompt: str = "") -> dict[str, object]:
+        return {
+            "status": "unavailable",
+            "model": "qwen2.5vl:3b",
+            "error": "Ollama server not running",
+        }
+
+
+class MasterNH753BWiringTests(unittest.TestCase):
+    def _upload_sample_package(self, client: TestClient, headers: dict[str, str], run_id: str) -> None:
+        base = f"/api/runs/{run_id}/uploads"
+        files = [
+            ("NH753B_Draft_DPR_Report.pdf", _make_nh753b_pdf()),
+            ("Cost_Estimate_and_Curve_Report.xlsx", _make_cost_and_curve_xlsx()),
+            ("PATSC_PPT_NH753B.pptx", _make_patsc_pptx()),
+            ("NH753B_Alignment.kmz", _make_alignment_kmz()),
+        ]
+        for fname, payload in files:
+            r = client.post(
+                base,
+                headers=headers,
+                files={"file": (fname, payload, "application/octet-stream")},
+            )
+            self.assertEqual(r.status_code, 201, r.text)
+
+    def test_full_dpr_profile_wires_hygiene_cad_vlm_and_curated_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            auth = root / "auth.json"
+            _, _, admin = provision_token(auth, principal_id="admin-full", role="admin", run_ids=["*"])
+            headers = {"Authorization": f"Bearer {admin}"}
+            app = create_app(
+                data_dir=root / "runtime",
+                auth_file=auth,
+                embedder=_SyntheticEmbedding(),
+                vlm_factory=lambda _db: _FakeOnlineVLM(),
+            )
+            with TestClient(app, base_url="http://127.0.0.1") as client:
+                run_id = client.post(
+                    "/api/runs",
+                    headers=headers,
+                    json={"project_name": "NH-753B Wired Audit", "package_mode": "HAM"},
+                ).json()["run_id"]
+                self._upload_sample_package(client, headers, run_id)
+
+                res = client.post(
+                    f"/api/runs/{run_id}/pipeline/start",
+                    headers=headers,
+                    json={"audit_profile": "full_dpr", "ocr": False, "max_vlm_pages": 3},
+                )
+                self.assertEqual(res.status_code, 200, res.text)
+                body = res.json()
+                self.assertEqual(body["files_done"], 4)
+                self.assertGreaterEqual(body["counts"]["curated_rules_seeded"], 4)
+                self.assertEqual(body["counts"]["judgement_items_seeded"], 6)
+                self.assertGreaterEqual(body["counts"]["pdf_leaks"], 1)
+                self.assertGreaterEqual(body["counts"]["pptx_leaks"], 1)
+                self.assertGreaterEqual(body["counts"]["workbook_leaks"], 1)
+                self.assertGreaterEqual(body["counts"]["curve_rows_persisted"], 1)
+                self.assertGreaterEqual(body["counts"]["blank_appendices"], 1)
+                self.assertGreaterEqual(body["counts"]["cad_flagged_pages"], 1)
+                self.assertEqual(body["counts"]["vlm_pages_processed"], 1)
+                self.assertEqual(body["counts"].get("vlm_pages_deferred", 0), 0)
+
+                # Verify Completeness checklist saved blank Appendix A-IV + present/missing categories
+                comp = client.get(f"/api/runs/{run_id}/completeness", headers=headers).json()
+                self.assertTrue(any(c["effective_status"] == "blank" and "Appendix A-IV" in c["required_document"] for c in comp))
+                self.assertTrue(any(c["effective_status"] == "missing" for c in comp))
+
+                # Verify Tab 4 judgement checklist was seeded
+                judgement = client.get(f"/api/runs/{run_id}/judgement-checklist", headers=headers).json()
+                self.assertEqual(len(judgement), 6)
+
+                # Verify findings across domains, curated IRC rule clause, and Tier-2 PNG crop
+                findings = client.get(f"/api/runs/{run_id}/findings", headers=headers).json()
+                methods = [f.get("rule_or_method") for f in findings]
+                self.assertTrue(any(m == "nh753b_pdf_metadata_leak_v1" for m in methods))
+                self.assertTrue(any(m == "nh753b_pptx_stale_text_v1" for m in methods))
+                self.assertTrue(any(m == "nh753b_workbook_stale_name_v1" for m in methods))
+                self.assertTrue(any(m == "nh753b_pptx_vs_kmz_length_v1" for m in methods))
+                self.assertTrue(any(m == "nh753b_blank_appendix_v1" for m in methods))
+
+                irc_findings = [f for f in findings if f.get("code_clause_ref") == "IRC:SP:84-2019 Cl. 2.9.2"]
+                self.assertEqual(len(irc_findings), 1, findings)
+
+                vlm_findings = [f for f in findings if f["domain"] == "drawing_visual" and f["tier"] == "tier_2"]
+                self.assertEqual(len(vlm_findings), 1)
+                crop_path = vlm_findings[0]["evidence_crop_path"]
+                self.assertTrue(crop_path and crop_path.startswith("evidence/"))
+                crop_resp = client.get(
+                    f"/api/runs/{run_id}/findings/{vlm_findings[0]['finding_id']}/crop",
+                    headers=headers,
+                )
+                self.assertEqual(crop_resp.status_code, 200)
+                self.assertTrue(crop_resp.content.startswith(b"\x89PNG"))
+
+                # PDF export succeeds cleanly with all findings
+                pdf_resp = client.get(f"/api/runs/{run_id}/export/pdf", headers=headers)
+                self.assertEqual(pdf_resp.status_code, 200)
+                self.assertTrue(pdf_resp.content.startswith(b"%PDF"))
+
+    def test_full_dpr_graceful_degradation_when_ollama_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            auth = root / "auth.json"
+            _, _, admin = provision_token(auth, principal_id="admin-offline", role="admin", run_ids=["*"])
+            headers = {"Authorization": f"Bearer {admin}"}
+            app = create_app(
+                data_dir=root / "runtime",
+                auth_file=auth,
+                embedder=_SyntheticEmbedding(),
+                vlm_factory=lambda _db: _FakeOfflineVLM(),
+            )
+            with TestClient(app, base_url="http://127.0.0.1") as client:
+                run_id = client.post(
+                    "/api/runs",
+                    headers=headers,
+                    json={"project_name": "NH-753B Offline VLM", "package_mode": "EPC"},
+                ).json()["run_id"]
+                self._upload_sample_package(client, headers, run_id)
+
+                res = client.post(
+                    f"/api/runs/{run_id}/pipeline/start",
+                    headers=headers,
+                    json={"audit_profile": "full_dpr", "ocr": False, "max_vlm_pages": 2},
+                )
+                self.assertEqual(res.status_code, 200, res.text)
+                body = res.json()
+                self.assertEqual(body["status"], "completed_with_warnings")
+                self.assertEqual(body["counts"]["vlm_pages_deferred"], 1)
+                self.assertTrue(body["retry_required"])
+                self.assertTrue(any("VLM unavailable" in w for w in body["warnings"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
