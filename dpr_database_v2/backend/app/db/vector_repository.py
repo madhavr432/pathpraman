@@ -65,6 +65,10 @@ class VectorRepository:
                 from .vector_store import VectorStore
                 self.store=VectorStore(db,self.embedder)
             mark_backend(db.root,backend)
+    def existing_passage(self,run_id,*args,**kwargs):
+        with self.db.lock,self.embedder.lock:
+            self.db.get_run(run_id);self.embedder.set_scope(run_id)
+            return self.store.existing_passage(run_id,*args,**kwargs)
     def index_passage(self,run_id,*args,**kwargs):
         with self.db.lock,self.embedder.lock:
             self.db.get_run(run_id); self.embedder.set_scope(run_id)

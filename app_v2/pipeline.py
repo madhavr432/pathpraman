@@ -33,7 +33,7 @@ class MasterPipeline:
             self.db.get_run(run)
             # Initialize semantic outside DB lock to avoid init-lock/DB-lock inversion.
             semantic_ready=False; semantic_reason=None
-            if semantic and max_passages:
+            if semantic:
                 if self.semantic is None or not self.semantic.is_enabled:semantic_reason="Semantic model unavailable"
                 else:
                     try:self.semantic._get_repo();semantic_ready=True
@@ -92,14 +92,20 @@ class MasterPipeline:
         def index(fid,text,locator,page=None,section="native_candidate",kind="dpr",edition=""):
             if not text or not text.strip():return
             counts["semantic_passages_discovered"]+=1
-            if not semantic_requested or not semantic_ready:return
-            if counts["semantic_passages_indexed"]>=passage_budget:
+            if not semantic_requested:return
+            if not semantic_ready:
                 counts["semantic_passages_deferred"]+=1;return
-            # Bound pathological page length; explicit warning, never silent truncation.
             if len(text)>100000:
                 counts["semantic_passages_deferred"]+=1;warn("Oversized passage deferred");return
+            context=dict(page=page,locator=locator,section=section,kind=kind,edition=edition)
             try:
-                ids=self.semantic.index_passage(run,fid,text,page=page,locator=locator,section=section,kind=kind,edition=edition)
+                existing=self.semantic.existing_passage(run,fid,text,**context)
+                if existing:
+                    counts["semantic_passages_reused"]+=1;counts["semantic_chunks_reused"]+=len(existing);return
+                if counts["semantic_passages_attempted"]>=passage_budget:
+                    counts["semantic_passages_deferred"]+=1;return
+                counts["semantic_passages_attempted"]+=1
+                ids=self.semantic.index_passage(run,fid,text,**context)
                 counts["semantic_passages_indexed"]+=1;counts["semantic_chunks_indexed"]+=len(ids)
                 publish(report["stage"])
             except Exception:
@@ -270,7 +276,7 @@ class MasterPipeline:
             report["findings"]["deferred"]=len(outstanding)-len(selected_differences)
             if report["findings"]["deferred"] or report["findings"]["skipped"]:warn("Some findings deferred or skipped")
             if counts["semantic_passages_deferred"] or counts["ocr_pages_deferred"]:warn("Processing budget reached or feature disabled")
-            report["retry_required"]=bool(hard_errors or counts["semantic_errors"] or counts["ocr_errors"] or counts["semantic_passages_deferred"] or counts["ocr_pages_deferred"] or counts["gis_checks_deferred"] or counts["visual_targets_deferred"] or counts["visual_crop_warnings"] or report["findings"]["deferred"])
+            report["retry_required"]=bool(hard_errors or (semantic_requested and not semantic_ready) or counts["semantic_errors"] or counts["ocr_errors"] or counts["semantic_passages_deferred"] or counts["ocr_pages_deferred"] or counts["gis_checks_deferred"] or counts["visual_targets_deferred"] or counts["visual_crop_warnings"] or report["findings"]["deferred"])
             final="failed" if hard_errors else "completed_with_warnings" if report["warnings"] else "completed"
             db.update_run_stage(run,"master_pipeline",final,"Partial review; officer verification required" if final!="completed" else None)
             publish("finished",final)
