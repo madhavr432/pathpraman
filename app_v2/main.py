@@ -43,6 +43,7 @@ from app_v2.job_guard import BoundedJobManager, JobConflictError, JobQueueFullEr
 from app_v2.rate_limit import AuthRateLimiter
 from app_v2.schemas import (
     AddRequirementRequest,
+    BOQReviewRequest,
     AnalyticalRowsRequest,
     CompletenessDecisionRequest,
     CostChecksRequest,
@@ -768,6 +769,15 @@ def create_app(
         except Exception as exc:
             raise _map_db_error(exc) from exc
 
+    @app.post("/api/runs/{run_id}/boq/mappings",status_code=201)
+    def reviewed_boq(run_id: str,body: BOQReviewRequest,principal: Principal=Depends(reviewer_role),db: DPRDatabase=Depends(get_db)):
+        authorize_run(principal,run_id)
+        try:
+            from dpr_database_v2.backend.app.db.boq_review import save_reviewed_boq
+            return save_reviewed_boq(db,run_id,body.file_id,body.sha256,[m.model_dump() for m in body.mappings],principal.principal_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
     @app.post("/api/runs/{run_id}/analytical/{table}", status_code=201)
     def save_analytical_rows(
         run_id: str,
@@ -778,6 +788,8 @@ def create_app(
     ) -> dict[str, Any]:
         authorize_run(principal, run_id)
         try:
+            if table=="cost_rows" and any(isinstance(row.get("raw"),dict) and (set(row["raw"]) & {"boq_review_version","reviewed_by","recalculation"}) for row in body.rows):
+                raise ValueError("Reviewed BOQ metadata is reserved for boq/mappings")
             record_ids = db.analytical.save_rows(run_id, table, body.rows)
             return {"run_id": run_id, "table": table, "record_ids": record_ids}
         except Exception as exc:

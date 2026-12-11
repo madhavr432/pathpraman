@@ -1180,6 +1180,58 @@
         }
       }
     },
+    "/api/runs/{run_id}/boq/mappings": {
+      "post": {
+        "summary": "Reviewed Boq",
+        "operationId": "reviewed_boq_api_runs__run_id__boq_mappings_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BOQReviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs/{run_id}/analytical/{table}": {
       "post": {
         "summary": "Save Analytical Rows",
@@ -3028,6 +3080,128 @@
           "rows"
         ],
         "title": "AnalyticalRowsRequest"
+      },
+      "BOQMapping": {
+        "properties": {
+          "sheet_name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Sheet Name"
+          },
+          "record_kind": {
+            "type": "string",
+            "enum": [
+              "line_item",
+              "subtotal",
+              "grand_total"
+            ],
+            "title": "Record Kind"
+          },
+          "amount_cell": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 2,
+            "title": "Amount Cell"
+          },
+          "quantity_cell": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Cell"
+          },
+          "rate_cell": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Cell"
+          },
+          "quantity_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Unit"
+          },
+          "currency": {
+            "type": "string",
+            "const": "INR",
+            "title": "Currency"
+          },
+          "member_record_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 99,
+            "title": "Member Record Ids"
+          },
+          "review_note": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Review Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sheet_name",
+          "record_kind",
+          "amount_cell",
+          "currency",
+          "review_note"
+        ],
+        "title": "BOQMapping"
+      },
+      "BOQReviewRequest": {
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "File Id"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256"
+          },
+          "mappings": {
+            "items": {
+              "$ref": "#/components/schemas/BOQMapping"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Mappings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "file_id",
+          "sha256",
+          "mappings"
+        ],
+        "title": "BOQReviewRequest"
       },
       "Body_upload_file_api_runs__run_id__uploads_post": {
         "properties": {

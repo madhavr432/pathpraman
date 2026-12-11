@@ -230,3 +230,21 @@ class RasterReviewRequest(BoundedModel):
     surface_type: Literal["existing_ground", "proposed_formation"]
     source_locator: str = Field(..., min_length=1, max_length=512)
     review_note: str = Field(..., min_length=1, max_length=2000)
+
+
+class BOQMapping(BoundedModel):
+    sheet_name: str = Field(..., min_length=1, max_length=128)
+    record_kind: Literal["line_item", "subtotal", "grand_total"]
+    amount_cell: str = Field(..., min_length=2, max_length=10)
+    quantity_cell: str | None = Field(default=None, max_length=10)
+    rate_cell: str | None = Field(default=None, max_length=10)
+    quantity_unit: str | None = Field(default=None, max_length=64)
+    currency: Literal["INR"]
+    member_record_ids: list[str] = Field(default_factory=list, max_length=99)
+    review_note: str = Field(..., min_length=1, max_length=2000)
+
+
+class BOQReviewRequest(BoundedModel):
+    file_id: str = Field(..., min_length=1, max_length=128)
+    sha256: str = Field(..., pattern=r"^[a-f0-9]{64}$")
+    mappings: list[BOQMapping] = Field(..., min_length=1, max_length=100)
