@@ -61,3 +61,25 @@ vector_migration_backup/
 ANTIGRAVITY_REPLY_*
 ANTIGRAVITY_HANDOFF*
 !.env.example
+﻿# NHAI sample DPR folders & private data (NEVER COMMIT)
+PATSC Documents-*/
+Plan & Profile & Alignment Data/
+Reports-*/
+Technical Schedules */
+Typical Cross Sections-*/
+*.pdf
+*.xlsx
+*.xls
+*.pptx
+*.kmz
+*.zip
+data/
+runs/
+evidence/
+*.sqlite
+*.duckdb
+__pycache__/
+.venv/
+node_modules/
+frontend/dist/
+.env
