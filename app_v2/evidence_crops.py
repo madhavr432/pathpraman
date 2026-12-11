@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import math
 import os
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ MIN_CROP_SCALE = 0.5
 MAX_CROP_SIDE_PX = 2048
 MAX_CROP_PIXELS = 4_000_000
 MAX_CROPS_PER_BATCH = 25
+VALID_COORD_SPACES = frozenset({"pdf_points", "pdf_bottom_left", "normalized"})
 _BBOX_EPS = 1e-3
 
 
@@ -26,8 +28,8 @@ def _validate_bbox(
     page_rect: pymupdf.Rect,
     coord_space: str,
 ) -> list[float]:
-    if coord_space not in ("pdf_points", "normalized"):
-        raise ValueError("coord_space must be 'pdf_points' or 'normalized'")
+    if coord_space not in VALID_COORD_SPACES:
+        raise ValueError("coord_space must be 'pdf_points', 'pdf_bottom_left', or 'normalized'")
     if not isinstance(raw_bbox, (list, tuple)) or len(raw_bbox) != 4:
         raise ValueError("bbox requires 4 finite coordinates [x0, y0, x1, y1]")
     vals: list[float] = []
@@ -40,17 +42,27 @@ def _validate_bbox(
     if x0 >= x1 or y0 >= y1:
         raise ValueError("bbox requires x0 < x1 and y0 < y1")
 
+    pw = float(page_rect.width)
+    ph = float(page_rect.height)
+    if pw <= 0 or ph <= 0:
+        raise ValueError("Invalid PDF page dimensions")
+
     if coord_space == "normalized":
         if x0 < 0.0 or y0 < 0.0 or x1 > 1.0 or y1 > 1.0:
             raise ValueError("normalized bbox coordinates must be within [0, 1]")
-        pw = float(page_rect.width)
-        ph = float(page_rect.height)
-        if pw <= 0 or ph <= 0:
-            raise ValueError("Invalid PDF page dimensions")
-        x0 = page_rect.x0 + x0 * pw
-        y0 = page_rect.y0 + y0 * ph
-        x1 = page_rect.x0 + x1 * pw
-        y1 = page_rect.y0 + y1 * ph
+        x0 = float(page_rect.x0) + x0 * pw
+        y0 = float(page_rect.y0) + y0 * ph
+        x1 = float(page_rect.x0) + x1 * pw
+        y1 = float(page_rect.y0) + y1 * ph
+    elif coord_space == "pdf_bottom_left":
+        # Bottom-left user-space points: [x0, y_bottom, x1, y_top] with y=0 at bottom of page_rect.
+        if x0 < -_BBOX_EPS or y0 < -_BBOX_EPS or x1 > pw + _BBOX_EPS or y1 > ph + _BBOX_EPS:
+            raise ValueError("pdf_bottom_left bbox extends outside PDF page bounds")
+        x0_tl = float(page_rect.x0) + max(0.0, x0)
+        x1_tl = float(page_rect.x0) + min(pw, x1)
+        y0_tl = float(page_rect.y1) - min(ph, y1)
+        y1_tl = float(page_rect.y1) - max(0.0, y0)
+        x0, y0, x1, y1 = x0_tl, y0_tl, x1_tl, y1_tl
     else:
         if (
             x0 < page_rect.x0 - _BBOX_EPS
@@ -152,9 +164,12 @@ class EvidenceCropper:
                 if dest.read_bytes() != png_bytes:
                     raise ValueError("Existing evidence crop differs; create a new run")
             else:
-                tmp = dest.with_suffix(".tmp")
-                tmp.write_bytes(png_bytes)
-                os.replace(tmp, dest)
+                tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex[:8]}.tmp")
+                try:
+                    tmp.write_bytes(png_bytes)
+                    os.replace(tmp, dest)
+                finally:
+                    tmp.unlink(missing_ok=True)
 
             # Validate against V2 Source Pydantic contract before returning.
             source_obj = Source(

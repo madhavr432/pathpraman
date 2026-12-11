@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import os
+import uuid
 from pathlib import Path
 from typing import Any, Callable
 
@@ -18,6 +19,7 @@ from dpr_database_v2.backend.app.db.local_ingestion import ProtectedFile, verifi
 
 MAX_DOCLING_PAGES = 20
 MAX_DOCLING_TABLES = 100
+_ARTIFACT_SUFFIXES = frozenset({".safetensors", ".onnx", ".bin", ".pt", ".json", ".model"})
 
 
 def _set_offline_env() -> None:
@@ -26,7 +28,29 @@ def _set_offline_env() -> None:
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 
 
-def _bbox_from_prov(prov_item: Any) -> tuple[list[float] | None, str]:
+def _has_offline_artifacts(root: Path | None) -> bool:
+    if root is None or not root.is_dir():
+        return False
+    for p in root.rglob("*"):
+        if p.is_file() and p.suffix.lower() in _ARTIFACT_SUFFIXES:
+            return True
+    return False
+
+
+def _origin_name(bbox_obj: Any) -> str:
+    origin = getattr(bbox_obj, "coord_origin", None)
+    if origin is None and isinstance(bbox_obj, dict):
+        origin = bbox_obj.get("coord_origin")
+    if origin is None:
+        return "TOPLEFT"
+    val = getattr(origin, "value", origin)
+    return str(val).upper()
+
+
+def _bbox_from_prov(
+    prov_item: Any,
+    page_height: float | None,
+) -> tuple[list[float] | None, str]:
     bbox_obj = getattr(prov_item, "bbox", None)
     if bbox_obj is None and isinstance(prov_item, dict):
         bbox_obj = prov_item.get("bbox")
@@ -36,16 +60,27 @@ def _bbox_from_prov(prov_item: Any) -> tuple[list[float] | None, str]:
     if isinstance(bbox_obj, (list, tuple)) and len(bbox_obj) == 4:
         return [float(v) for v in bbox_obj], "pdf_points"
 
-    # Docling BoundingBox typically exposes l, t, r, b and coord_origin.
-    if all(hasattr(bbox_obj, k) for k in ("l", "t", "r", "b")):
+    if isinstance(bbox_obj, dict) and all(k in bbox_obj for k in ("l", "t", "r", "b")):
+        l_val = float(bbox_obj["l"])
+        t_val = float(bbox_obj["t"])
+        r_val = float(bbox_obj["r"])
+        b_val = float(bbox_obj["b"])
+    elif all(hasattr(bbox_obj, k) for k in ("l", "t", "r", "b")):
         l_val = float(bbox_obj.l)
         t_val = float(bbox_obj.t)
         r_val = float(bbox_obj.r)
         b_val = float(bbox_obj.b)
-        x0, x1 = min(l_val, r_val), max(l_val, r_val)
-        y0, y1 = min(t_val, b_val), max(t_val, b_val)
-        return [x0, y0, x1, y1], "pdf_points"
-    return None, "pdf_points"
+    else:
+        return None, "pdf_points"
+
+    x0, x1 = min(l_val, r_val), max(l_val, r_val)
+    y_lo, y_hi = min(t_val, b_val), max(t_val, b_val)
+    origin = _origin_name(bbox_obj)
+    if origin == "BOTTOMLEFT":
+        if page_height is not None:
+            return [x0, page_height - y_hi, x1, page_height - y_lo], "pdf_points"
+        return [x0, y_lo, x1, y_hi], "pdf_bottom_left"
+    return [x0, y_lo, x1, y_hi], "pdf_points"
 
 
 class LocalDoclingTableAdapter:
@@ -72,9 +107,7 @@ class LocalDoclingTableAdapter:
     def is_available(self) -> bool:
         if self._converter_factory is not None:
             return True
-        if self._artifacts_path is None or not self._artifacts_path.is_dir():
-            return False
-        return any(self._artifacts_path.iterdir())
+        return _has_offline_artifacts(self._artifacts_path)
 
     def status(self) -> dict[str, Any]:
         if not self.is_available:
@@ -83,7 +116,7 @@ class LocalDoclingTableAdapter:
                 "artifacts_path": str(self._artifacts_path) if self._artifacts_path else None,
                 "offline_only": True,
                 "reason": (
-                    "Local Docling artifacts directory is not configured or empty; "
+                    "Local Docling artifacts directory is not configured or missing model files; "
                     "offline mode prevents remote model downloads"
                 ),
             }
@@ -103,7 +136,7 @@ class LocalDoclingTableAdapter:
             self._converter = self._converter_factory()
             return self._converter
         if not self.is_available:
-            raise RuntimeError("Local Docling artifacts unavailable")
+            raise FileNotFoundError("Local Docling artifacts unavailable")
 
         from docling.datamodel.base_models import InputFormat
         from docling.datamodel.pipeline_options import PdfPipelineOptions
@@ -111,8 +144,15 @@ class LocalDoclingTableAdapter:
 
         opts = PdfPipelineOptions(
             artifacts_path=self._artifacts_path,
+            enable_remote_services=False,
+            allow_external_plugins=False,
             do_ocr=False,
             do_table_structure=True,
+            do_picture_classification=False,
+            do_picture_description=False,
+            do_code_enrichment=False,
+            do_formula_enrichment=False,
+            do_chart_extraction=False,
         )
         self._converter = DocumentConverter(
             allowed_formats=[InputFormat.PDF],
@@ -129,7 +169,7 @@ class LocalDoclingTableAdapter:
         end_page: int | None = None,
         crop_tables: bool = True,
     ) -> dict[str, Any]:
-        """Extract visual table candidates from a verified PDF; never fails when model absent."""
+        """Extract visual table candidates from a verified PDF; gracefully unavailable if model absent."""
         if type(start_page) is not int or start_page < 1:
             raise ValueError("start_page must be a positive integer")
         if end_page is not None and (type(end_page) is not int or end_page < start_page):
@@ -141,17 +181,9 @@ class LocalDoclingTableAdapter:
                 raise ValueError("Docling visual table extraction supports PDF files only")
 
             if not self.is_available:
-                return {
-                    "file_id": file_id,
-                    "status": "unavailable",
-                    "available": False,
-                    "tables": [],
-                    "warnings": [
-                        "Local Docling artifacts unavailable; skipped visual table extraction (offline mode)"
-                    ],
-                    "review_required": True,
-                }
+                return self._unavailable_response(file_id)
 
+            page_heights: dict[int, float] = {}
             with pymupdf.open(stream=data, filetype="pdf") as pdf_doc:
                 if pdf_doc.needs_pass:
                     raise ProtectedFile("Password protected PDF")
@@ -163,8 +195,14 @@ class LocalDoclingTableAdapter:
                     raise ValueError("Requested page range exceeds PDF page count")
                 if eff_end - start_page + 1 > MAX_DOCLING_PAGES:
                     raise ValueError(f"Page range exceeds {MAX_DOCLING_PAGES}-page Docling budget")
+                for pno in range(start_page, eff_end + 1):
+                    page_heights[pno] = float(pdf_doc[pno - 1].rect.height)
 
-            converter = self._get_converter()
+            try:
+                converter = self._get_converter()
+            except (FileNotFoundError, OSError, RuntimeError):
+                return self._unavailable_response(file_id)
+
             if self._converter_factory is not None:
                 raw_result = converter.convert(
                     data=data,
@@ -178,14 +216,21 @@ class LocalDoclingTableAdapter:
                     name=Path(f["relative_path"]).name,
                     stream=io.BytesIO(data),
                 )
-                raw_result = converter.convert(
-                    stream,
-                    page_range=(start_page, eff_end),
-                    max_num_pages=MAX_DOCLING_PAGES,
-                )
+                try:
+                    raw_result = converter.convert(
+                        stream,
+                        page_range=(start_page, eff_end),
+                        max_num_pages=MAX_DOCLING_PAGES,
+                    )
+                except (FileNotFoundError, OSError):
+                    return self._unavailable_response(file_id)
 
             tables = self._normalize_tables(
-                run_id, file_id, raw_result, crop_tables=crop_tables
+                run_id,
+                file_id,
+                raw_result,
+                page_heights=page_heights,
+                crop_tables=crop_tables,
             )
             payload = {
                 "version": "docling-local-v1",
@@ -204,9 +249,12 @@ class LocalDoclingTableAdapter:
                 if dest.read_bytes() != content:
                     raise ValueError("Existing Docling artifact differs; create a new run")
             else:
-                tmp = dest.with_suffix(".tmp")
-                tmp.write_bytes(content)
-                os.replace(tmp, dest)
+                tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex[:8]}.tmp")
+                try:
+                    tmp.write_bytes(content)
+                    os.replace(tmp, dest)
+                finally:
+                    tmp.unlink(missing_ok=True)
 
             self.db.save_extracted_records(
                 run_id,
@@ -233,12 +281,26 @@ class LocalDoclingTableAdapter:
                 "review_required": True,
             }
 
+    @staticmethod
+    def _unavailable_response(file_id: str) -> dict[str, Any]:
+        return {
+            "file_id": file_id,
+            "status": "unavailable",
+            "available": False,
+            "tables": [],
+            "warnings": [
+                "Local Docling artifacts unavailable; skipped visual table extraction (offline mode)"
+            ],
+            "review_required": True,
+        }
+
     def _normalize_tables(
         self,
         run_id: str,
         file_id: str,
         raw_result: Any,
         *,
+        page_heights: dict[int, float],
         crop_tables: bool,
     ) -> list[dict[str, Any]]:
         doc_obj = getattr(raw_result, "document", raw_result)
@@ -253,19 +315,26 @@ class LocalDoclingTableAdapter:
             if isinstance(tbl, dict):
                 rows = tbl.get("rows", [])
                 page = tbl.get("page")
-                bbox = tbl.get("bbox")
-                coord_space = tbl.get("coord_space", "pdf_points")
+                if "bbox" in tbl and isinstance(tbl["bbox"], (list, tuple)):
+                    bbox = [float(v) for v in tbl["bbox"]]
+                    coord_space = tbl.get("coord_space", "pdf_points")
+                else:
+                    bbox, coord_space = _bbox_from_prov(
+                        tbl, page_heights.get(page) if isinstance(page, int) else None
+                    )
             else:
                 df = tbl.export_to_dataframe(doc=doc_obj) if hasattr(tbl, "export_to_dataframe") else None
-                rows = (
-                    [list(df.columns)] + df.values.tolist()
-                    if df is not None
-                    else []
-                )
+                rows = [list(df.columns)] + df.values.tolist() if df is not None else []
                 prov = getattr(tbl, "prov", None) or []
                 first_prov = prov[0] if prov else None
                 page = getattr(first_prov, "page_no", None) if first_prov is not None else None
-                bbox, coord_space = _bbox_from_prov(first_prov) if first_prov is not None else (None, "pdf_points")
+                bbox, coord_space = (
+                    _bbox_from_prov(
+                        first_prov, page_heights.get(page) if isinstance(page, int) else None
+                    )
+                    if first_prov is not None
+                    else (None, "pdf_points")
+                )
 
             crop_rel: str | None = None
             crop_error: str | None = None
@@ -281,6 +350,7 @@ class LocalDoclingTableAdapter:
                         record_extraction=False,
                     )
                     crop_rel = crop_meta["evidence_relative_path"]
+                    bbox = crop_meta["bbox_pdf_points"]
                 except Exception as exc:
                     crop_error = str(exc)
 

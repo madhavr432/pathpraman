@@ -93,6 +93,45 @@ class EvidenceCropTests(unittest.TestCase):
                 )
                 self.assertEqual(res_norm["bbox_pdf_points"], [40.0, 60.0, 240.0, 150.0])
 
+                # Bottom-left PDF coordinates map identically to top-left [20, 30, 220, 120] on 300pt page.
+                res_bl = cropper.crop_pdf_region(
+                    run_id,
+                    file_id,
+                    page=1,
+                    bbox=[20, 180, 220, 270],
+                    coord_space="pdf_bottom_left",
+                    scale=2.0,
+                    source_label="crop_bl",
+                )
+                self.assertEqual(res_bl["bbox_pdf_points"], [20.0, 30.0, 220.0, 120.0])
+                self.assertEqual(res_bl["png_sha256"], res_pts["png_sha256"])
+
+                # Large PDF page is safely clamped within MAX_CROP_SIDE_PX.
+                big_doc = pymupdf.open()
+                big_doc.new_page(width=3000, height=2000)
+                big_bytes = big_doc.tobytes()
+                big_doc.close()
+                big_rel = "uploads/big.pdf"
+                (db.op.run_root(run_id) / big_rel).write_bytes(big_bytes)
+                big_fid = db.register_uploaded_files(
+                    run_id,
+                    [
+                        {
+                            "original_name": "big.pdf",
+                            "relative_path": big_rel,
+                            "extension": "pdf",
+                            "size_bytes": len(big_bytes),
+                            "sha256": hashlib.sha256(big_bytes).hexdigest(),
+                            "page_count": 1,
+                        }
+                    ],
+                )[0]
+                big_crop = cropper.crop_pdf_region(
+                    run_id, big_fid, page=1, bbox=[0, 0, 3000, 2000], scale=2.0
+                )
+                self.assertLessEqual(big_crop["width_px"], 2048)
+                self.assertLessEqual(big_crop["height_px"], 2048)
+
                 finding_id = db.save_finding(
                     {
                         "run_id": run_id,
@@ -182,6 +221,7 @@ class EvidenceCropTests(unittest.TestCase):
                     {"page": 1, "bbox": [50, 10, 50, 50]},
                     {"page": 1, "bbox": [10, 10, 500, 50]},
                     {"page": 1, "bbox": [0.1, 0.1, 1.2, 0.5], "coord_space": "normalized"},
+                    {"page": 1, "bbox": [10, 10, 50, 350], "coord_space": "pdf_bottom_left"},
                     {"page": 1, "bbox": [10, 10, 50, 50], "coord_space": "pixels"},
                     {"page": 1, "bbox": [10, 10, 50, 50], "scale": 10.0},
                 ):

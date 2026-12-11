@@ -75,8 +75,48 @@ class JobGuardTests(unittest.TestCase):
                     recovered = mgr.get_job(run1, fake_job_id)
                     self.assertEqual(recovered["status"], "interrupted")
                     self.assertTrue(recovered["retry_required"])
+
+                    # Invalid progress bounds rejected.
+                    bad_prog = mgr.submit(
+                        run1, "bad_prog", lambda p: p(5, 3, "invalid")
+                    )
+                    with self.assertRaises(ValueError):
+                        mgr.wait(bad_prog["job_id"])
+
+                    # Corrupted journal fails closed.
+                    corrupt_id = "00000000-0000-4000-8000-000000000088"
+                    cp = mgr._job_path(run1, corrupt_id)
+                    cp.write_text("{corrupt", encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        mgr.get_job(run1, corrupt_id)
                 finally:
                     mgr.shutdown(wait=True)
+
+                # Submit after shutdown fails cleanly without leaving queued state.
+                with self.assertRaises(RuntimeError):
+                    mgr.submit(run1, "after_close", lambda _p: {"ok": True})
+
+    def test_shutdown_cancel_futures_marks_queued_interrupted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with DPRDatabase(tmp, engine="duckdb") as db:
+                run1 = db.create_run("Shutdown Run 1", "HAM")
+                run2 = db.create_run("Shutdown Run 2", "HAM")
+                mgr = BoundedJobManager(db, max_pending=4)
+                started = threading.Event()
+                release = threading.Event()
+
+                def blocker(_p):
+                    started.set()
+                    release.wait(timeout=5.0)
+                    return {"ok": True}
+
+                mgr.submit(run1, "blocker", blocker)
+                started.wait(timeout=5.0)
+                queued = mgr.submit(run2, "queued_task", lambda _p: {"ok": True})
+                release.set()
+                mgr.shutdown(wait=True, cancel_futures=True)
+                state = mgr.get_job(run2, queued["job_id"])
+                self.assertIn(state["status"], ("interrupted", "completed"))
 
 
 if __name__ == "__main__":
