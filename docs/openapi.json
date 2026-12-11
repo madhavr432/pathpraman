@@ -2998,7 +2998,9 @@
             "enum": [
               "alignment",
               "gradient",
-              "terrain"
+              "terrain",
+              "land_coverage",
+              "earthwork"
             ],
             "title": "Kind"
           },
@@ -3031,6 +3033,18 @@
               }
             ],
             "title": "Dem File Id"
+          },
+          "design_file_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Design File Id"
           },
           "tolerance": {
             "type": "number",

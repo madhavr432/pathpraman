@@ -37,3 +37,6 @@ Local loopback-only FastAPI contract backed by `dpr_database_v2` (`DPRDatabase`,
 ## 4. Master processing (CG-011)
 - POST /api/runs/{run_id}/pipeline/start (writer scope): execute the selected registered files in a bounded local pipeline. Empty body uses defaults. Optional file_ids, ocr, semantic, max_ocr_pages, max_passages, max_findings, schedule_pairs and rule_targets. See MASTER_PIPELINE.md.
 - GET /api/runs/{run_id}/pipeline/status (read scope): durable stage journal, file progress, counts, warnings and review status. Check body status rather than assuming HTTP 200 means completion. Single-process synchronous execution; no simultaneous master jobs, no automatic resume. Export using existing JSON/PDF routes.
+
+## 5. GIS area and volume checks
+Master pipeline gis_checks now also accepts land_coverage (two verified Polygon records; tolerance in m2) and earthwork (verified corridor Polygon and two reviewed registered GeoTIFF files; tolerance in m3, design_file_id required). See docs/GIS_AREA_VOLUME.md. No schema migration or automatic legal/engineering approval.
