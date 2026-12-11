@@ -102,9 +102,20 @@ def _is_loopback_origin(origin: str) -> bool:
 class LocalSecurityMiddleware:
     """ASGI middleware enforcing localhost-only access, size caps, loopback CORS, and security headers."""
 
-    def __init__(self, app: Any, *, max_upload_request_bytes: int = MAX_UPLOAD_REQUEST_BYTES) -> None:
+    def __init__(
+        self,
+        app: Any,
+        *,
+        max_upload_request_bytes: int = MAX_UPLOAD_REQUEST_BYTES,
+        max_batch_upload_request_bytes: int | None = None,
+    ) -> None:
         self.app = app
         self.max_upload_request_bytes = max_upload_request_bytes
+        self.max_batch_upload_request_bytes = (
+            max_batch_upload_request_bytes
+            if max_batch_upload_request_bytes is not None
+            else max(max_upload_request_bytes, 1024 * 1024 * 1024 + 256 * 1024)
+        )
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -151,12 +162,13 @@ class LocalSecurityMiddleware:
             await self._send_json(send, 414, {"detail": "Query string exceeds maximum length"})
             return
 
-        body_limit = (
-            self.max_upload_request_bytes
-            if scope.get("method") == "POST"
-            and re.fullmatch(r"/api/runs/[^/]+/uploads", scope.get("path", ""))
-            else MAX_BODY_BYTES
-        )
+        req_path = scope.get("path", "")
+        if scope.get("method") == "POST" and re.fullmatch(r"/api/runs/[^/]+/uploads/batch", req_path):
+            body_limit = self.max_batch_upload_request_bytes
+        elif scope.get("method") == "POST" and re.fullmatch(r"/api/runs/[^/]+/uploads", req_path):
+            body_limit = self.max_upload_request_bytes
+        else:
+            body_limit = MAX_BODY_BYTES
         content_length = headers.get(b"content-length")
         if content_length is not None:
             try:
@@ -452,7 +464,16 @@ def create_app(
         description="Local fail-closed FastAPI integration for dpr_database_v2.",
         lifespan=lifespan,
     )
-    app.add_middleware(LocalSecurityMiddleware, max_upload_request_bytes=resolved_max_upload + 65_536)
+    batch_limit = (
+        1024 * 1024 * 1024 + 256 * 1024
+        if resolved_max_upload >= 512 * 1024 * 1024
+        else max(resolved_max_upload * 2, resolved_max_upload + 65_536)
+    )
+    app.add_middleware(
+        LocalSecurityMiddleware,
+        max_upload_request_bytes=resolved_max_upload + 65_536,
+        max_batch_upload_request_bytes=batch_limit,
+    )
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
@@ -735,6 +756,29 @@ def create_app(
         authorize_run(principal, run_id)
         try:
             return await store_uploaded_file(db, run_id, file, max_bytes=resolved_max_upload)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.post("/api/runs/{run_id}/uploads/batch", status_code=201)
+    async def upload_files_batch(
+        run_id: str,
+        files: list[UploadFile] = File(...),
+        principal: Principal = Depends(writer_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> dict[str, Any]:
+        """Upload 1 to 50 DPR files and/or ZIP archives in a single multipart request."""
+        authorize_run(principal, run_id)
+        if not files or len(files) > 50:
+            raise HTTPException(status_code=400, detail="Select 1 to 50 files per batch upload")
+        uploaded: list[dict[str, Any]] = []
+        try:
+            for item in files:
+                res = await store_uploaded_file(db, run_id, item, max_bytes=resolved_max_upload)
+                if res.get("is_archive") and isinstance(res.get("extracted_files"), list):
+                    uploaded.extend(res["extracted_files"])
+                else:
+                    uploaded.append(res)
+            return {"run_id": run_id, "uploaded_count": len(uploaded), "files": uploaded}
         except Exception as exc:
             raise _map_db_error(exc) from exc
 
@@ -1237,6 +1281,21 @@ def create_app(
             return next(
                 row for row in db.list_revalidation(run_id) if row["decision_id"] == decision_id
             )
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.post("/api/runs/{run_id}/revalidation/{decision_id}/execute")
+    def execute_revalidation(
+        run_id: str,
+        decision_id: str,
+        principal: Principal = Depends(reviewer_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> dict[str, Any]:
+        authorize_run(principal, run_id)
+        try:
+            from app_v2.full_dpr_runner import execute_digit_revalidation
+
+            return execute_digit_revalidation(db, run_id, decision_id, principal.principal_id)
         except Exception as exc:
             raise _map_db_error(exc) from exc
 

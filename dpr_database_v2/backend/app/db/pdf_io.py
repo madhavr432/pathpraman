@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import io
+import logging
 import math
 from dataclasses import dataclass
 from typing import Any
 
 from PIL import Image
 from pypdf import PdfReader
+from pypdf._configuration import apply_configuration
+from pypdf.errors import LimitReachedError
 import pypdfium2 as pdfium
 
 
@@ -51,16 +54,30 @@ def read_pdf_info(
     rects: list[PageRect] = []
     texts: list[str] = []
     text_bytes = 0
-    for page in reader.pages:
-        rect = _page_rect_from_pypdf(page)
-        rects.append(rect)
-        if extract_text:
-            txt = page.extract_text() or ""
-            if max_text_bytes is not None:
-                text_bytes += len(txt.encode("utf-8"))
-                if text_bytes > max_text_bytes:
-                    raise ValueError("Extracted text limit")
-            texts.append(txt)
+    pypdf_logger = logging.getLogger("pypdf")
+    prev_level = pypdf_logger.level
+    pypdf_logger.setLevel(logging.ERROR)
+    try:
+        with apply_configuration(
+            stream_parsing_work_maximum_count=50_000_000,
+            xform_maximum_invocations_per_extraction=50_000,
+        ):
+            for page in reader.pages:
+                rect = _page_rect_from_pypdf(page)
+                rects.append(rect)
+                if extract_text:
+                    try:
+                        txt = page.extract_text() or ""
+                    except LimitReachedError:
+                        # Ultra-dense CAD sheets exceed token budget; leave empty for visual VLM routing.
+                        txt = ""
+                    if max_text_bytes is not None:
+                        text_bytes += len(txt.encode("utf-8"))
+                        if text_bytes > max_text_bytes:
+                            raise ValueError("Extracted text limit")
+                    texts.append(txt)
+    finally:
+        pypdf_logger.setLevel(prev_level)
     return total_pages, rects, texts
 
 

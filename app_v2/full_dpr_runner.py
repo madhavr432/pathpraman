@@ -458,12 +458,15 @@ def run_cad_cropbox_and_vlm(
             continue
         try:
             _, data = verified_bytes(db, run_id, fid)
-            scan = detect_mirrored_or_raster_pages(data)
+            scan = detect_mirrored_or_raster_pages(
+                data,
+                max_pages=12 if len(data) > 50 * 1024 * 1024 else None,
+            )
         except Exception:
             warnings("CAD/PDF inspection skipped on unreadable file")
             continue
 
-        counts["cad_pages_scanned"] += int(scan["total_pages"])
+        counts["cad_pages_scanned"] += int(scan.get("scanned_pages", scan["total_pages"]))
         counts["cad_flagged_pages"] += len(scan["flagged_pages"])
 
         pages_by_no = {int(p["page_no"]): p for p in scan["pages"]}
@@ -588,3 +591,122 @@ def run_cad_cropbox_and_vlm(
         )
 
     return cad_results
+
+
+def execute_digit_revalidation(
+    db: Any,
+    run_id: str,
+    decision_id: str,
+    actor_id: str,
+) -> dict[str, Any]:
+    """Re-evaluate an officer-edited visual/tabular digit and resolve the revalidation queue item."""
+    with db.lock:
+        db.get_run(run_id)
+        queue_rows = [r for r in db.list_revalidation(run_id) if r["decision_id"] == decision_id]
+        if not queue_rows:
+            raise ValueError("Revalidation item not found in requested run")
+        queue_row = queue_rows[0]
+        if queue_row["status"] == "completed":
+            return queue_row
+
+        orig_finding_rows = db.op.rows(
+            "SELECT * FROM findings WHERE run_id=? AND finding_id=?",
+            (run_id, queue_row["finding_id"]),
+        )
+        if not orig_finding_rows:
+            raise ValueError("Original finding missing for revalidation")
+        orig = orig_finding_rows[0]
+        edited_val = str(queue_row.get("edited_value") or "").strip()
+        if not edited_val:
+            raise ValueError("Revalidation requires non-empty edited_value")
+
+        db.set_revalidation_status(
+            run_id,
+            decision_id,
+            "running",
+            note=f"Executed by {actor_id}",
+        )
+        try:
+            src_rows = db.op.rows(
+                "SELECT * FROM finding_sources WHERE run_id=? AND finding_id=? ORDER BY sort_order, source_label",
+                (run_id, orig["finding_id"]),
+            )
+            sources: list[dict[str, Any]] = []
+            for idx, src in enumerate(src_rows):
+                clean = {k: v for k, v in src.items() if k in _SOURCE_FIELDS and v is not None}
+                clean["source_label"] = clean.get("source_label") or f"source_{idx + 1}"
+                if idx == 0:
+                    clean["extracted_value"] = edited_val
+                    clean["extraction_status"] = "verified"
+                else:
+                    clean["extraction_status"] = (
+                        clean["extraction_status"]
+                        if clean.get("extraction_status") in ("verified", "unverified", "uncertain")
+                        else "unverified"
+                    )
+                sources.append(clean)
+
+            status = "needs_review"
+            severity = orig["severity"]
+            req_id = orig.get("requirement_id")
+            clause_ref = orig.get("code_clause_ref")
+            num_edited = _parse_float(edited_val)
+            desc = (
+                f"Officer ({actor_id}) edited extracted value to '{edited_val}' for {orig['finding_id']} "
+                f"(replaces '{orig.get('title')}')."
+            )
+
+            if req_id and num_edited is not None:
+                req_rows = db.op.rows(
+                    "SELECT * FROM requirements WHERE run_id=? AND requirement_id=?",
+                    (run_id, req_id),
+                )
+                if req_rows and req_rows[0]["verification_status"] == "verified" and req_rows[0]["applicability"] == "applicable":
+                    cfg = json.loads(req_rows[0]["rule_logic_json"])
+                    op = cfg.get("operator")
+                    lo = cfg.get("minimum")
+                    hi = cfg.get("maximum")
+                    passed = (
+                        (op == "min" and lo is not None and num_edited >= float(lo))
+                        or (op == "max" and hi is not None and num_edited <= float(hi))
+                        or (op == "range" and lo is not None and hi is not None and float(lo) <= num_edited <= float(hi))
+                    )
+                    status = "no_issue_detected" if passed else "potential_discrepancy"
+                    severity = "advisory" if passed else orig["severity"]
+                    desc += f" Deterministic re-check against {req_rows[0]['clause_ref']}: {'within limit' if passed else 'exceeds threshold'}."
+
+            new_finding = {
+                "run_id": run_id,
+                "domain": orig["domain"],
+                "severity": severity,
+                "tier": orig["tier"] if orig["tier"] in ("tier_1", "tier_2", "tier_3") else "tier_2",
+                "status": status,
+                "title": f"Revalidated after officer digit edit ({edited_val}): {orig['title']}",
+                "description": desc,
+                "code_clause_ref": clause_ref if req_id else None,
+                "requirement_id": req_id,
+                "confidence": 1.0,
+                "rule_or_method": f"officer_edit_revalidation_v1:{orig['finding_id']}:{decision_id[:8]}",
+                "suggested_action": "Confirm the revalidated result or add an explanatory officer note.",
+                "applicability_assumptions": f"Based on officer-verified digit edit decision {decision_id}.",
+                "extraction_status": "verified",
+            }
+            new_fid = persist_scanner_finding(db, {**new_finding, "sources": sources})
+            if not new_fid:
+                raise ValueError("Could not persist revalidated finding")
+            db.set_revalidation_status(
+                run_id,
+                decision_id,
+                "completed",
+                result_finding_id=new_fid,
+                note=f"Revalidated into {new_fid} by {actor_id}",
+            )
+            return next(
+                row for row in db.list_revalidation(run_id) if row["decision_id"] == decision_id
+            )
+        except Exception as exc:
+            try:
+                db.set_revalidation_status(run_id, decision_id, "failed", note=str(exc)[:200])
+            except Exception:
+                pass
+            raise

@@ -110,6 +110,7 @@ def render_findings_pdf(export_payload: dict[str, Any]) -> bytes:
     findings = export_payload.get("findings", [])
     completeness = export_payload.get("completeness", [])
     decisions = export_payload.get("officer_decisions", [])
+    judgement = export_payload.get("judgement_checklist", [])
 
     story: list[Any] = [
         _p("NHAI DPR Review Platform — Findings & Evidence Export", title_style),
@@ -130,7 +131,7 @@ def render_findings_pdf(export_payload: dict[str, Any]) -> bytes:
             _p("Counts", header_style),
             _p(
                 f"Findings: {len(findings)} | Officer Decisions: {len(decisions)} | "
-                f"Completeness Items: {len(completeness)}",
+                f"Completeness Items: {len(completeness)} | Tier-3 Judgement Items: {len(judgement)}",
                 body_style,
             ),
         ],
@@ -210,6 +211,62 @@ def render_findings_pdf(export_payload: dict[str, Any]) -> bytes:
             )
         )
         story.append(findings_table)
+
+    if completeness:
+        story.extend([Spacer(1, 10), _p("Package Completeness & Blank/Missing Disclosures", header_style), Spacer(1, 4)])
+        comp_rows = [[_p("Category", header_style), _p("Required Document", header_style), _p("Status / Locator", header_style)]]
+        for item in completeness:
+            status_val = item.get("effective_status") or item.get("status")
+            loc_val = item.get("source_locator") or item.get("notes") or "-"
+            comp_rows.append(
+                [
+                    _p(item.get("category"), body_style),
+                    _p(item.get("required_document"), body_style),
+                    _p(f"{status_val} ({loc_val})", body_style),
+                ]
+            )
+        comp_table = Table(comp_rows, colWidths=[38 * mm, 64 * mm, 78 * mm], repeatRows=1)
+        comp_table.setStyle(
+            TableStyle(
+                [
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cccccc")),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e9eef5")),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                ]
+            )
+        )
+        story.append(comp_table)
+
+    if judgement:
+        story.extend([Spacer(1, 10), _p("Tier-3 Engineering Judgement Checklist (Human Authority Required)", header_style), Spacer(1, 4)])
+        judg_rows = [[_p("Item ID / Category", header_style), _p("Review Area & Reference", header_style), _p("Officer Status", header_style)]]
+        for j in judgement:
+            dec = j.get("officer_decision") or {}
+            status_txt = dec.get("decision") or "pending"
+            if dec.get("reviewer"):
+                status_txt += f" by {dec['reviewer']}"
+            judg_rows.append(
+                [
+                    _p(f"{j.get('item_id')} ({j.get('category', 'general')})", body_style),
+                    _p(f"{j.get('title')} [{j.get('source_ref') or '-'}]", body_style),
+                    _p(status_txt, body_style),
+                ]
+            )
+        judg_table = Table(judg_rows, colWidths=[45 * mm, 92 * mm, 43 * mm], repeatRows=1)
+        judg_table.setStyle(
+            TableStyle(
+                [
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cccccc")),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e9eef5")),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                ]
+            )
+        )
+        story.append(judg_table)
 
     doc.build(story, canvasmaker=_NumberedCanvas)
     return buf.getvalue()

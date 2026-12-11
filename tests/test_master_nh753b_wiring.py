@@ -127,20 +127,16 @@ class _FakeOfflineVLM:
 
 class MasterNH753BWiringTests(unittest.TestCase):
     def _upload_sample_package(self, client: TestClient, headers: dict[str, str], run_id: str) -> None:
-        base = f"/api/runs/{run_id}/uploads"
+        batch_url = f"/api/runs/{run_id}/uploads/batch"
         files = [
-            ("NH753B_Draft_DPR_Report.pdf", _make_nh753b_pdf()),
-            ("Cost_Estimate_and_Curve_Report.xlsx", _make_cost_and_curve_xlsx()),
-            ("PATSC_PPT_NH753B.pptx", _make_patsc_pptx()),
-            ("NH753B_Alignment.kmz", _make_alignment_kmz()),
+            ("files", ("NH753B_Draft_DPR_Report.pdf", _make_nh753b_pdf(), "application/pdf")),
+            ("files", ("Cost_Estimate_and_Curve_Report.xlsx", _make_cost_and_curve_xlsx(), "application/octet-stream")),
+            ("files", ("PATSC_PPT_NH753B.pptx", _make_patsc_pptx(), "application/octet-stream")),
+            ("files", ("NH753B_Alignment.kmz", _make_alignment_kmz(), "application/octet-stream")),
         ]
-        for fname, payload in files:
-            r = client.post(
-                base,
-                headers=headers,
-                files={"file": (fname, payload, "application/octet-stream")},
-            )
-            self.assertEqual(r.status_code, 201, r.text)
+        r = client.post(batch_url, headers=headers, files=files)
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(r.json()["uploaded_count"], 4)
 
     def test_full_dpr_profile_wires_hygiene_cad_vlm_and_curated_rules(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -249,6 +245,30 @@ class MasterNH753BWiringTests(unittest.TestCase):
                 self.assertEqual(body["counts"]["vlm_pages_deferred"], 1)
                 self.assertTrue(body["retry_required"])
                 self.assertTrue(any("VLM unavailable" in w for w in body["warnings"]))
+
+                # Officer edits digit -> revalidation_queue -> execute transitions cleanly to completed
+                findings = client.get(f"/api/runs/{run_id}/findings", headers=headers).json()
+                irc_finding = next(f for f in findings if f.get("code_clause_ref") == "IRC:SP:84-2019 Cl. 2.9.2")
+                dec_resp = client.patch(
+                    f"/api/findings/{irc_finding['finding_id']}/decision",
+                    headers=headers,
+                    json={"run_id": run_id, "decision": "edit_digit", "edited_value": "420", "comment": "Verified against GAD Table"},
+                )
+                self.assertEqual(dec_resp.status_code, 200, dec_resp.text)
+                decision_id = dec_resp.json()["decision_id"]
+
+                reval_resp = client.post(
+                    f"/api/runs/{run_id}/revalidation/{decision_id}/execute",
+                    headers=headers,
+                )
+                self.assertEqual(reval_resp.status_code, 200, reval_resp.text)
+                reval = reval_resp.json()
+                self.assertEqual(reval["status"], "completed")
+                self.assertTrue(reval["result_finding_id"])
+
+                updated_findings = client.get(f"/api/runs/{run_id}/findings", headers=headers).json()
+                revalidated = next(f for f in updated_findings if f["finding_id"] == reval["result_finding_id"])
+                self.assertEqual(revalidated["status"], "no_issue_detected")
 
 
 if __name__ == "__main__":

@@ -814,6 +814,63 @@
         }
       }
     },
+    "/api/runs/{run_id}/uploads/batch": {
+      "post": {
+        "summary": "Upload Files Batch",
+        "description": "Upload 1 to 50 DPR files and/or ZIP archives in a single multipart request.",
+        "operationId": "upload_files_batch_api_runs__run_id__uploads_batch_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_files_batch_api_runs__run_id__uploads_batch_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Upload Files Batch Api Runs  Run Id  Uploads Batch Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs/{run_id}/files/{file_id}/raster-inspection": {
       "get": {
         "summary": "Raster Inspection",
@@ -2411,6 +2468,61 @@
         }
       }
     },
+    "/api/runs/{run_id}/revalidation/{decision_id}/execute": {
+      "post": {
+        "summary": "Execute Revalidation",
+        "operationId": "execute_revalidation_api_runs__run_id__revalidation__decision_id__execute_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "decision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Decision Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Execute Revalidation Api Runs  Run Id  Revalidation  Decision Id  Execute Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs/{run_id}/completeness": {
       "post": {
         "summary": "Save Completeness",
@@ -3567,6 +3679,24 @@
           "file"
         ],
         "title": "Body_upload_file_api_runs__run_id__uploads_post"
+      },
+      "Body_upload_files_batch_api_runs__run_id__uploads_batch_post": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string",
+              "format": "binary",
+              "contentMediaType": "application/octet-stream"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "files"
+        ],
+        "title": "Body_upload_files_batch_api_runs__run_id__uploads_batch_post"
       },
       "CompletenessDecisionRequest": {
         "properties": {

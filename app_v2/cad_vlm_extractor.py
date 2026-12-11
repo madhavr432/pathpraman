@@ -11,13 +11,17 @@ from __future__ import annotations
 
 import base64
 import io
+import logging
 import math
 import re
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+from PIL import Image
 from pypdf import PdfReader
+from pypdf._configuration import apply_configuration
+from pypdf.errors import LimitReachedError
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 DEFAULT_VLM_MODEL = "qwen2.5vl:3b"
@@ -183,7 +187,20 @@ def _extract_page_cropbox(page: Any, page_no: int) -> dict[str, Any]:
             discarded_chunks += 1
             discarded_chars += len(text.strip())
 
-    page.extract_text(visitor_text=visitor_text)
+    stream_limit_hit = False
+    pypdf_logger = logging.getLogger("pypdf")
+    prev_level = pypdf_logger.level
+    pypdf_logger.setLevel(logging.ERROR)
+    try:
+        with apply_configuration(
+            stream_parsing_work_maximum_count=50_000_000,
+            xform_maximum_invocations_per_extraction=50_000,
+        ):
+            page.extract_text(visitor_text=visitor_text)
+    except LimitReachedError:
+        stream_limit_hit = True
+    finally:
+        pypdf_logger.setLevel(prev_level)
     clipped_text = _assemble_lines(kept_spans)
     return {
         "page_no": page_no,
@@ -196,7 +213,41 @@ def _extract_page_cropbox(page: Any, page_no: int) -> dict[str, Any]:
         "discarded_chunks": discarded_chunks,
         "discarded_chars": discarded_chars,
         "mirrored_matrix_chunks": negative_det_chunks,
+        "stream_limit_hit": stream_limit_hit,
     }
+
+
+def _has_large_technical_figure(
+    page: Any,
+    clipped_text: str,
+    display_w: float,
+    display_h: float,
+) -> bool:
+    """Detect A4/A3 report pages embedding screenshots/IITPAVE/raster TCS figures alongside header text."""
+    if max(display_w, display_h) > 1300.0:
+        return False
+    try:
+        imgs = page.images
+        if not imgs:
+            return False
+    except Exception:
+        return False
+
+    low = (clipped_text or "").lower()
+    has_tech_caption = any(
+        tok in low for tok in ("iitpave", "tcs", "fig", "figure", "typical cross section", "traffic", "tmc")
+    )
+    for img_file in imgs:
+        try:
+            with Image.open(io.BytesIO(img_file.data)) as im:
+                w, h = im.size
+        except Exception:
+            continue
+        if w >= 600 and h >= 300:
+            return True
+        if w >= 750 and h >= 150 and len(low.strip()) < 1200 and has_tech_caption:
+            return True
+    return False
 
 
 def extract_cropbox_clipped_text(pdf_bytes: bytes, page_no: int) -> dict[str, Any]:
@@ -221,46 +272,62 @@ def _find_mirrored_tokens(text: str) -> list[str]:
     return found
 
 
-def detect_mirrored_or_raster_pages(pdf_bytes: bytes) -> dict[str, Any]:
-    """Flag pages with zero visible CropBox chars or mirrored text anomalies for VLM rendering."""
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    if reader.is_encrypted:
-        raise PermissionError("Password protected PDF")
+def detect_mirrored_or_raster_pages(
+    pdf_bytes: bytes,
+    *,
+    max_pages: int | None = None,
+) -> dict[str, Any]:
+    """Flag pages with zero visible CropBox chars, large raster figures, CAD stream overflow, or mirrored text."""
+    pypdf_logger = logging.getLogger("pypdf")
+    prev_level = pypdf_logger.level
+    pypdf_logger.setLevel(logging.ERROR)
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        if reader.is_encrypted:
+            raise PermissionError("Password protected PDF")
 
-    pages: list[dict[str, Any]] = []
-    flagged_pages: list[int] = []
+        pages: list[dict[str, Any]] = []
+        flagged_pages: list[int] = []
+        limit = len(reader.pages) if max_pages is None else min(len(reader.pages), max(0, int(max_pages)))
 
-    for idx, page in enumerate(reader.pages, start=1):
-        info = _extract_page_cropbox(page, idx)
-        mirrored_tokens = _find_mirrored_tokens(info["text"])
-        reasons: list[str] = []
-        if info["chars"] == 0:
-            reasons.append("blank_or_raster_page")
-        if mirrored_tokens:
-            reasons.append("mirrored_text_tokens")
-        if info["mirrored_matrix_chunks"] > 0:
-            reasons.append("mirrored_text_matrix")
+        for idx, page in enumerate(reader.pages[:limit], start=1):
+            info = _extract_page_cropbox(page, idx)
+            mirrored_tokens = _find_mirrored_tokens(info["text"])
+            reasons: list[str] = []
+            if info.get("stream_limit_hit"):
+                reasons.append("cad_stream_limit")
+            if info["chars"] == 0:
+                reasons.append("blank_or_raster_page")
+            elif _has_large_technical_figure(page, info["text"], info["display_size"][0], info["display_size"][1]):
+                reasons.append("large_raster_figure")
+            if mirrored_tokens:
+                reasons.append("mirrored_text_tokens")
+            if info["mirrored_matrix_chunks"] > 0:
+                reasons.append("mirrored_text_matrix")
 
-        needs_vlm = bool(reasons)
-        if needs_vlm:
-            flagged_pages.append(idx)
-        pages.append(
-            {
-                "page_no": idx,
-                "chars": info["chars"],
-                "rotate": info["rotate"],
-                "discarded_chars": info["discarded_chars"],
-                "needs_vlm": needs_vlm,
-                "reasons": reasons,
-                "mirrored_tokens": mirrored_tokens,
-            }
-        )
+            needs_vlm = bool(reasons)
+            if needs_vlm:
+                flagged_pages.append(idx)
+            pages.append(
+                {
+                    "page_no": idx,
+                    "chars": info["chars"],
+                    "rotate": info["rotate"],
+                    "discarded_chars": info["discarded_chars"],
+                    "needs_vlm": needs_vlm,
+                    "reasons": reasons,
+                    "mirrored_tokens": mirrored_tokens,
+                }
+            )
 
-    return {
-        "total_pages": len(reader.pages),
-        "flagged_pages": flagged_pages,
-        "pages": pages,
-    }
+        return {
+            "total_pages": len(reader.pages),
+            "scanned_pages": limit,
+            "flagged_pages": flagged_pages,
+            "pages": pages,
+        }
+    finally:
+        pypdf_logger.setLevel(prev_level)
 
 
 def _validate_loopback_endpoint(endpoint: str) -> str:
