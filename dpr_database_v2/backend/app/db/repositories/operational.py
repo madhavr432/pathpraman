@@ -1,0 +1,180 @@
+import json,re
+from pathlib import Path
+from ..common import now,uid,js,sid,safe_relative,path_in
+from ..models import UploadedFile,Finding,Source,OfficerDecision,FindingResponse
+
+class OperationalRepository:
+    def __init__(self,conn,root,lock): self.conn,self.root,self.lock=conn,Path(root),lock
+    def rows(self,sql,args=()):
+        with self.lock: return [dict(r) for r in self.conn.execute(sql,args).fetchall()]
+    def one(self,sql,args=()):
+        rows=self.rows(sql,args)
+        if not rows: raise ValueError('record not found in requested run')
+        return rows[0]
+    def insert(self,table,fields):
+        self.conn.execute(f'INSERT INTO {table} ({",".join(fields)}) VALUES ({",".join("?" for _ in fields)})',tuple(fields.values()))
+    def get_run(self,run_id): return self.one('SELECT * FROM runs WHERE run_id=?',(run_id,))
+    def list_runs(self): return self.rows('SELECT * FROM runs ORDER BY created_at DESC,run_id')
+    def run_root(self,run_id):
+        self.get_run(run_id); return self.root/'runs'/run_id
+    def create_run(self,project_name,package_mode='Unknown'):
+        if not isinstance(project_name,str) or not project_name.strip(): raise ValueError('project name required')
+        if package_mode not in ('HAM','EPC','Unknown'): raise ValueError('invalid mode')
+        r=uid(); t=now()
+        for sub in ('uploads','extracted','evidence','exports'): (self.root/'runs'/r/sub).mkdir(parents=True,exist_ok=True)
+        with self.lock,self.conn: self.insert('runs',dict(run_id=r,project_name=project_name,package_mode=package_mode,status='queued',created_at=t,updated_at=t))
+        return r
+    def file(self,run_id,file_id): return self.one('SELECT * FROM files WHERE run_id=? AND file_id=?',(run_id,file_id))
+    def register_uploaded_files(self,run_id,files):
+        self.get_run(run_id); out=[]
+        with self.lock,self.conn:
+            for data in files:
+                f=UploadedFile.model_validate(data); rel=safe_relative(f.relative_path)
+                if not rel.startswith('uploads/'): raise ValueError('file must be under uploads/')
+                path_in(self.run_root(run_id),rel)
+                digest=f.sha256.lower(); fid=sid('FILE',run_id,rel,digest)
+                existing=self.rows('SELECT * FROM files WHERE run_id=? AND relative_path=?',(run_id,rel))
+                if existing:
+                    if existing[0]['sha256']!=digest: raise ValueError('same path has different content; create a new run')
+                else:
+                    fields=f.model_dump(exclude={'metadata'}); fields.update(relative_path=rel,sha256=digest,metadata_json=js(f.metadata),file_id=fid,run_id=run_id,created_at=now()); self.insert('files',fields)
+                out.append(fid)
+        return out
+    def list_files(self,run_id): self.get_run(run_id); return self.rows('SELECT * FROM files WHERE run_id=? ORDER BY relative_path',(run_id,))
+    def update_file_status(self,run_id,file_id,status,error_message=None):
+        with self.lock,self.conn:
+            self.file(run_id,file_id); self.conn.execute('UPDATE files SET ingestion_status=?,error_message=? WHERE run_id=? AND file_id=?',(status,error_message,run_id,file_id))
+    def update_run_stage(self,run_id,stage,status,error_summary=None):
+        if not stage: raise ValueError('stage required')
+        t=now()
+        with self.lock,self.conn:
+            self.get_run(run_id); self.conn.execute('UPDATE runs SET current_stage=?,status=?,updated_at=?,error_summary=? WHERE run_id=?',(stage,status,t,error_summary,run_id)); self.insert('pipeline_events',dict(event_id=uid(),run_id=run_id,stage=stage,level='error' if status=='failed' else 'warning' if status=='completed_with_warnings' else 'info',message=error_summary or status,created_at=t))
+    def log_event(self,run_id,stage,level,message,started_at=None,ended_at=None):
+        with self.lock,self.conn: self.insert('pipeline_events',dict(event_id=uid(),run_id=run_id,stage=stage,level=level,message=message,started_at=started_at,ended_at=ended_at,created_at=now()))
+    def save_completeness_items(self,run_id,items):
+        self.get_run(run_id); out=[]
+        with self.lock,self.conn:
+            for i in items:
+                cat,doc,status=i['category'],i['required_document'],i['status']; fid=i.get('source_file_id'); loc=i.get('source_locator')
+                if status in ('present','blank') and not (fid and loc): raise ValueError('present/blank requires file and locator')
+                if status in ('stage_exempt','required_pre_approval'): raise ValueError('use officer completeness decision')
+                if fid: self.file(run_id,fid)
+                iid=sid('COMP',run_id,cat,doc); self.conn.execute('INSERT INTO completeness_items VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET status=excluded.status,source_file_id=excluded.source_file_id,source_locator=excluded.source_locator,notes=excluded.notes,updated_at=excluded.updated_at',(iid,run_id,cat,doc,status,fid,loc,i.get('notes'),now())); out.append(iid)
+        return out
+    def review_completeness(self,run_id,item_id,reviewer,decision,note=None):
+        if not reviewer.strip(): raise ValueError('reviewer required')
+        with self.lock,self.conn: self.insert('completeness_decisions',dict(decision_id=uid(),run_id=run_id,item_id=item_id,decision=decision,reviewer=reviewer,note=note,created_at=now()))
+    def list_completeness(self,run_id):
+        with self.lock:
+            self.get_run(run_id); items=self.rows('SELECT * FROM completeness_items WHERE run_id=? ORDER BY category,required_document',(run_id,)); events=self.rows('SELECT * FROM completeness_decisions WHERE run_id=? ORDER BY created_at,rowid',(run_id,)); latest={e['item_id']:e for e in events}
+            for i in items:
+                i['officer_decision']=latest.get(i['item_id']); i['effective_status']=i['status'] if not i['officer_decision'] or i['officer_decision']['decision']=='pending' else i['officer_decision']['decision']
+            return items
+    def save_extracted_records(self,run_id,records):
+        out=[]
+        with self.lock,self.conn:
+            for r in records:
+                self.file(run_id,r['file_id']); loc=r['source_locator']; output=r.get('output_path'); conf=r.get('confidence')
+                if not loc: raise ValueError('locator required')
+                if conf is not None and not 0<=conf<=1: raise ValueError('invalid confidence')
+                if output:
+                    if not output.startswith('extracted/'): raise ValueError('expected extracted/ path')
+                    path_in(self.run_root(run_id),output,exists=True)
+                fields=dict(run_id=run_id,file_id=r['file_id'],extractor_name=r['extractor_name'],record_type=r['record_type'],source_locator=loc,output_path=output,status=r['status'],confidence=conf,error_message=r.get('error_message')); rid=sid('EXT',fields)
+                if not self.rows('SELECT record_id FROM extraction_records WHERE record_id=?',(rid,)): self.insert('extraction_records',dict(record_id=rid,created_at=now(),**fields))
+                out.append(rid)
+        return out
+    def add_requirement(self,run_id,requirement_id,standard_title,**kwargs):
+        allowed={'edition_year','clause_ref','rule_logic','units','verification_status','applicability','authoritative_source','exception_source'}
+        if set(kwargs)-allowed: raise ValueError('unknown requirement fields')
+        if kwargs.get('verification_status')=='verified' and not all(kwargs.get(x) for x in ('edition_year','clause_ref','authoritative_source')): raise ValueError('verified rule needs authoritative citation')
+        with self.lock,self.conn: self.insert('requirements',dict(run_id=run_id,requirement_id=requirement_id,standard_title=standard_title,edition_year=kwargs.get('edition_year'),clause_ref=kwargs.get('clause_ref'),rule_logic_json=js(kwargs.get('rule_logic',{})),units=kwargs.get('units'),verification_status=kwargs.get('verification_status','unverified'),applicability=kwargs.get('applicability','unknown'),authoritative_source=kwargs.get('authoritative_source'),exception_source=kwargs.get('exception_source')))
+    def validate_source(self,run_id,s):
+        f=self.file(run_id,s.file_id); meta=json.loads(f['metadata_json'])
+        for val,count in ((s.page_number,f['page_count']),(s.slide_number,f['slide_count'])):
+            if val is not None and count is not None and val>count: raise ValueError('locator outside document')
+        if s.sheet_name and 'sheets' in meta and s.sheet_name not in meta['sheets']: raise ValueError('unknown worksheet')
+        if s.cell_ref and not re.fullmatch(r'[A-Za-z]{1,3}[1-9]\d*(?::[A-Za-z]{1,3}[1-9]\d*)?',s.cell_ref): raise ValueError('invalid cell')
+        if s.evidence_relative_path:
+            if not s.evidence_relative_path.startswith('evidence/'): raise ValueError('crop must be under evidence/')
+            path_in(self.run_root(run_id),s.evidence_relative_path,exists=True)
+    def save_finding(self,finding,sources):
+        f=Finding.model_validate(finding); ss=[Source.model_validate(s) for s in sources]; r=f.run_id
+        with self.lock,self.conn:
+            self.get_run(r)
+            if not ss and f.status not in ('not_evaluated','evidence_pending','needs_review'): raise ValueError('evidence required')
+            for s in ss: self.validate_source(r,s)
+            if len({s.source_label for s in ss})!=len(ss): raise ValueError('duplicate source labels')
+            if f.status=='confirmed_document_difference' and len({(s.file_id,s.page_number,s.sheet_name,s.cell_ref,s.slide_number,s.feature_id,s.source_locator) for s in ss})<2: raise ValueError('two distinct source locations required')
+            if f.status in ('confirmed_document_difference','pass','fail','exception'):
+                if f.tier!='tier_1' or not ss or any(s.extraction_status!='verified' for s in ss): raise ValueError('confirmed automated result requires verified tier_1 evidence')
+            if f.requirement_id:
+                rule=self.one('SELECT * FROM requirements WHERE run_id=? AND requirement_id=?',(r,f.requirement_id))
+                if f.code_clause_ref and f.code_clause_ref!=rule['clause_ref']: raise ValueError('clause differs from registered rule')
+                f.code_clause_ref=rule['clause_ref']
+                if f.status in ('pass','fail','exception') and (rule['verification_status']!='verified' or rule['applicability']!='applicable'): raise ValueError('unverified/inapplicable rule')
+            elif f.status in ('pass','fail','exception') or f.code_clause_ref: raise ValueError('registered requirement needed')
+            fields=f.model_dump(); fid=sid('FIND',fields,[s.model_dump() for s in sorted(ss,key=lambda s:s.source_label)])
+            if not self.rows('SELECT finding_id FROM findings WHERE finding_id=?',(fid,)):
+                self.insert('findings',dict(finding_id=fid,review_status='pending',created_at=now(),**fields))
+                for s in ss:
+                    data=s.model_dump(exclude={'bbox'}); self.insert('finding_sources',dict(source_id=sid('SRC',fid,s.source_label),run_id=r,finding_id=fid,bbox_json=js(s.bbox) if s.bbox else None,**data))
+        return fid
+    def list_findings(self,run_id,severity=None,domain=None,status=None,tier=None,review_status=None):
+        with self.lock:
+            self.get_run(run_id); sql='SELECT * FROM findings WHERE run_id=?'; args=[run_id]
+            for k,v in [('severity',severity),('domain',domain),('status',status),('tier',tier),('review_status',review_status)]:
+                if v is not None: sql+=' AND '+k+'=?'; args.append(v)
+            rows=self.rows(sql+" ORDER BY CASE severity WHEN 'critical' THEN 1 WHEN 'major' THEN 2 WHEN 'moderate' THEN 3 WHEN 'minor' THEN 4 ELSE 5 END,finding_id",args)
+            sources=self.rows('SELECT s.*,f.relative_path AS file FROM finding_sources s JOIN files f ON f.run_id=s.run_id AND f.file_id=s.file_id WHERE s.run_id=? ORDER BY s.source_label',(run_id,)); groups={}
+            for s in sources:
+                crop=s['evidence_relative_path']
+                if crop:
+                    try: path_in(self.run_root(run_id),crop,exists=True)
+                    except (ValueError,OSError): s['evidence_relative_path']=None
+                s.update(page=s['page_number'],sheet=s['sheet_name'],cell=s['cell_ref'],slide=s['slide_number'],ref=s['source_locator']); groups.setdefault(s['finding_id'],[]).append(s)
+            result=[]
+            for f in rows:
+                ss=groups.get(f['finding_id'],[]); a=ss[0] if ss else None; b=ss[1] if len(ss)>1 else None
+                f.update(sources=ss,source_a=a,source_b=b,value_a=a['extracted_value'] if a else None,value_b=b['extracted_value'] if b else None,evidence_crop_path=next((s['evidence_relative_path'] for s in ss if s['evidence_relative_path']),None)); f.pop('requirement_id'); result.append(FindingResponse.model_validate(f).model_dump())
+            return result
+    def save_officer_decision(self,run_id,finding_id,decision):
+        d=OfficerDecision.model_validate(decision); did=uid(); t=now()
+        with self.lock,self.conn:
+            self.one('SELECT * FROM findings WHERE run_id=? AND finding_id=?',(run_id,finding_id))
+            if d.decision=='confirm' and self.rows('SELECT decision_id FROM revalidation_queue WHERE run_id=? AND finding_id=?',(run_id,finding_id)): raise ValueError('confirm the new revalidated finding')
+            self.insert('officer_decisions',dict(decision_id=did,run_id=run_id,finding_id=finding_id,decided_at=t,**d.model_dump())); status={'confirm':'confirmed','dismiss':'dismissed','edit_digit':'edited','needs_info':'needs_info'}[d.decision]; self.conn.execute('UPDATE findings SET review_status=? WHERE run_id=? AND finding_id=?',(status,run_id,finding_id))
+            if d.decision=='edit_digit': self.insert('revalidation_queue',dict(decision_id=did,run_id=run_id,finding_id=finding_id,status='pending',updated_at=t))
+        return did
+    def list_decisions(self,run_id): return self.rows('SELECT * FROM officer_decisions WHERE run_id=? ORDER BY decided_at,rowid',(run_id,))
+    def list_revalidation(self,run_id): return self.rows('SELECT q.*,d.edited_value FROM revalidation_queue q JOIN officer_decisions d ON q.decision_id=d.decision_id WHERE q.run_id=? ORDER BY q.updated_at',(run_id,))
+    def set_revalidation_status(self,run_id,decision_id,status,result_finding_id=None,note=None):
+        with self.lock,self.conn:
+            q=self.one('SELECT * FROM revalidation_queue WHERE run_id=? AND decision_id=?',(run_id,decision_id)); allowed={'pending':('running','failed'),'running':('completed','failed'),'failed':('running',),'completed':()}
+            if status not in allowed[q['status']]: raise ValueError('invalid queue transition')
+            if status=='completed':
+                if not result_finding_id or result_finding_id==q['finding_id']: raise ValueError('new revalidated finding required')
+                self.one('SELECT * FROM findings WHERE run_id=? AND finding_id=?',(run_id,result_finding_id))
+            elif result_finding_id: raise ValueError('unexpected result ID')
+            self.conn.execute('UPDATE revalidation_queue SET status=?,result_finding_id=?,note=?,updated_at=? WHERE run_id=? AND decision_id=?',(status,result_finding_id,note,now(),run_id,decision_id))
+    def add_judgement_item(self,run_id,item_id,title,source_ref=None):
+        with self.lock,self.conn: self.conn.execute('INSERT INTO judgement_items VALUES (?,?,?,?) ON CONFLICT(run_id,item_id) DO NOTHING',(run_id,item_id,title,source_ref))
+    def review_judgement(self,run_id,item_id,reviewer,decision,note=None):
+        if not reviewer.strip(): raise ValueError('reviewer required')
+        with self.lock,self.conn: self.insert('judgement_events',dict(event_id=uid(),run_id=run_id,item_id=item_id,decision=decision,reviewer=reviewer,note=note,created_at=now()))
+    def list_judgement(self,run_id):
+        items=self.rows('SELECT * FROM judgement_items WHERE run_id=? ORDER BY item_id',(run_id,)); events=self.rows('SELECT * FROM judgement_events WHERE run_id=? ORDER BY created_at,rowid',(run_id,)); latest={e['item_id']:e for e in events}
+        for i in items: i['officer_decision']=latest.get(i['item_id'])
+        return items
+    def link_prior_finding(self,run_id,finding_id,prior_run_id,prior_finding_id,reviewer,note):
+        with self.lock,self.conn:
+            a,b=self.get_run(run_id),self.get_run(prior_run_id)
+            if (a['project_name'],a['package_mode'])!=(b['project_name'],b['package_mode']) or b['created_at']>=a['created_at'] or not reviewer.strip() or not note.strip(): raise ValueError('invalid revision link')
+            self.conn.execute('INSERT INTO revision_links VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',(run_id,finding_id,prior_run_id,prior_finding_id,reviewer,note,now()))
+    def get_run_summary(self,run_id):
+        with self.lock:
+            run=self.get_run(run_id); fs=self.list_files(run_id); cs=self.list_completeness(run_id); counts={s:0 for s in ('critical','major','moderate','minor','advisory')}
+            for row in self.rows('SELECT severity,COUNT(*) AS n FROM findings WHERE run_id=? GROUP BY severity',(run_id,)): counts[row['severity']]=row['n']
+            return dict(run=run,file_count=len(fs),missing_blank_count=sum(c['effective_status'] in ('missing','blank') for c in cs),findings_by_severity=counts,pipeline_events=self.rows('SELECT * FROM pipeline_events WHERE run_id=? ORDER BY created_at,rowid',(run_id,)))
+    def export_findings_json(self,run_id):
+        with self.lock: return dict(run=self.get_run(run_id),findings=self.list_findings(run_id),officer_decisions=self.list_decisions(run_id),completeness=self.list_completeness(run_id),judgement_checklist=self.list_judgement(run_id),revalidation_queue=self.list_revalidation(run_id),revision_links=self.rows('SELECT * FROM revision_links WHERE run_id=? ORDER BY created_at',(run_id,)))

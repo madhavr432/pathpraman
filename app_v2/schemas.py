@@ -1,0 +1,201 @@
+"""Pydantic request schemas with strict size caps for the v2 FastAPI scaffold."""
+from __future__ import annotations
+
+from typing import Any, Literal
+from pydantic import BaseModel, ConfigDict, Field
+
+from app_v2.db import Decision, IngestionStatus, RunStatus, Source, UploadedFile
+
+
+class BoundedModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class CreateRunRequest(BoundedModel):
+    project_name: str = Field(..., min_length=1, max_length=256)
+    package_mode: Literal["HAM", "EPC", "Unknown"] = "Unknown"
+
+
+class UpdateStageRequest(BoundedModel):
+    stage: str = Field(..., min_length=1, max_length=128)
+    status: RunStatus
+    error_summary: str | None = Field(default=None, max_length=2000)
+
+
+class LogEventRequest(BoundedModel):
+    stage: str = Field(..., min_length=1, max_length=128)
+    level: Literal["info", "warning", "error"]
+    message: str = Field(..., min_length=1, max_length=4000)
+    started_at: str | None = Field(default=None, max_length=64)
+    ended_at: str | None = Field(default=None, max_length=64)
+
+
+class RegisterFilesRequest(BoundedModel):
+    files: list[UploadedFile] = Field(..., min_length=1, max_length=500)
+
+
+class UpdateFileStatusRequest(BoundedModel):
+    status: IngestionStatus
+    error_message: str | None = Field(default=None, max_length=2000)
+
+
+class ExtractionRecordInput(BoundedModel):
+    file_id: str = Field(..., min_length=1, max_length=128)
+    extractor_name: str = Field(..., min_length=1, max_length=128)
+    record_type: str = Field(..., min_length=1, max_length=128)
+    source_locator: str = Field(..., min_length=1, max_length=512)
+    output_path: str | None = Field(default=None, max_length=512)
+    status: IngestionStatus
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    error_message: str | None = Field(default=None, max_length=2000)
+
+
+class SaveExtractionsRequest(BoundedModel):
+    records: list[ExtractionRecordInput] = Field(..., min_length=1, max_length=500)
+
+
+class AnalyticalRowsRequest(BoundedModel):
+    rows: list[dict[str, Any]] = Field(..., min_length=1, max_length=500)
+
+
+class ScheduleCompareRequest(BoundedModel):
+    left_file_id: str = Field(..., min_length=1, max_length=128)
+    right_file_id: str = Field(..., min_length=1, max_length=128)
+
+
+class CompletenessItemInput(BoundedModel):
+    category: str = Field(..., min_length=1, max_length=128)
+    required_document: str = Field(..., min_length=1, max_length=256)
+    status: Literal["present", "blank", "missing", "uncertain"]
+    source_file_id: str | None = Field(default=None, max_length=128)
+    source_locator: str | None = Field(default=None, max_length=512)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class SaveCompletenessRequest(BoundedModel):
+    items: list[CompletenessItemInput] = Field(..., min_length=1, max_length=500)
+
+
+class CompletenessDecisionRequest(BoundedModel):
+    decision: Literal["stage_exempt", "required_pre_approval", "pending"]
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class AddRequirementRequest(BoundedModel):
+    requirement_id: str = Field(..., min_length=1, max_length=128)
+    standard_title: str = Field(..., min_length=1, max_length=512)
+    edition_year: int | None = Field(default=None, ge=1900, le=2100)
+    clause_ref: str | None = Field(default=None, max_length=256)
+    rule_logic: dict[str, Any] = Field(default_factory=dict)
+    units: str | None = Field(default=None, max_length=64)
+    verification_status: str = Field(default="unverified", max_length=64)
+    applicability: str = Field(default="unknown", max_length=64)
+    authoritative_source: str | None = Field(default=None, max_length=512)
+    exception_source: str | None = Field(default=None, max_length=512)
+    approval_note: str | None = Field(default=None, max_length=512)
+
+
+class SaveFindingRequest(BoundedModel):
+    finding: dict[str, Any]
+    sources: list[Source] = Field(default_factory=list, max_length=32)
+
+
+class FindingDecisionRequest(BoundedModel):
+    run_id: str = Field(..., min_length=1, max_length=128)
+    decision: Decision
+    edited_value: str | None = Field(default=None, max_length=512)
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class RevalidationStatusRequest(BoundedModel):
+    status: Literal["running", "completed", "failed"]
+    result_finding_id: str | None = Field(default=None, max_length=128)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class JudgementItemCreateRequest(BoundedModel):
+    item_id: str = Field(..., min_length=1, max_length=128)
+    title: str = Field(..., min_length=1, max_length=512)
+    source_ref: str | None = Field(default=None, max_length=512)
+
+
+class JudgementDecisionRequest(BoundedModel):
+    decision: Literal["pending", "reviewed", "needs_info", "not_applicable"]
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class RevisionLinkRequest(BoundedModel):
+    finding_id: str = Field(..., min_length=1, max_length=128)
+    prior_run_id: str = Field(..., min_length=1, max_length=128)
+    prior_finding_id: str = Field(..., min_length=1, max_length=128)
+    note: str = Field(..., min_length=1, max_length=2000)
+
+
+class SemanticIndexRequest(BoundedModel):
+    file_id: str = Field(..., min_length=1, max_length=128)
+    text: str = Field(..., min_length=1, max_length=100_000)
+    page: int | None = Field(default=None, ge=1, le=100_000)
+    locator: str | None = Field(default=None, max_length=512)
+    section: str = Field(default="", max_length=512)
+    kind: Literal["dpr", "standard", "contract"] = "dpr"
+    edition: str = Field(default="", max_length=256)
+    revision: str = Field(default="", max_length=128)
+
+
+class SemanticSearchRequest(BoundedModel):
+    query: str = Field(..., min_length=1, max_length=1000)
+    top_k: int = Field(default=5, ge=1, le=50)
+    kind: Literal["dpr", "standard", "contract"] | None = None
+    edition: str | None = Field(default=None, max_length=256)
+    revision: str | None = Field(default=None, max_length=128)
+    file_id: str | None = Field(default=None, max_length=128)
+    mode: Literal["hybrid", "vector", "keyword"] = "hybrid"
+
+
+class CostChecksRequest(BoundedModel):
+    file_id: str = Field(..., min_length=1, max_length=128)
+    tolerance_inr: str = Field(default="0.01", min_length=1, max_length=32)
+
+
+class TotalChecksRequest(BoundedModel):
+    file_id: str = Field(..., min_length=1, max_length=128)
+    tolerance_inr: str = Field(default="0.01", min_length=1, max_length=32)
+
+
+class GeometryChecksRequest(BoundedModel):
+    file_id: str = Field(..., min_length=1, max_length=128)
+    tolerance_m: str = Field(default="0.01", min_length=1, max_length=32)
+
+
+class EvaluateRuleRequest(BoundedModel):
+    requirement_id: str = Field(..., min_length=1, max_length=128)
+    file_id: str = Field(..., min_length=1, max_length=128)
+
+
+class GenerateFindingsRequest(BoundedModel):
+    comparison_ids: list[str] | None = Field(default=None, max_length=2000)
+    limit: int = Field(default=200, ge=1, le=2000)
+
+
+class PipelineRuleTarget(BoundedModel):
+    requirement_id: str = Field(..., min_length=1, max_length=128)
+    file_id: str = Field(..., min_length=1, max_length=128)
+
+class GISCheckRequest(BoundedModel):
+    kind: Literal["alignment", "gradient", "terrain"]
+    record_id: str = Field(..., min_length=1, max_length=128)
+    other_record_id: str | None = Field(default=None, max_length=128)
+    dem_file_id: str | None = Field(default=None, max_length=128)
+    tolerance: float = Field(..., gt=0, le=100000)
+
+
+class MasterPipelineRequest(BoundedModel):
+    file_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
+    ocr: bool = True
+    semantic: bool = True
+    max_ocr_pages: int = Field(default=10, ge=0, le=50)
+    max_passages: int = Field(default=100, ge=0, le=1000)
+    schedule_pairs: list[ScheduleCompareRequest] = Field(default_factory=list, max_length=30)
+    rule_targets: list[PipelineRuleTarget] = Field(default_factory=list, max_length=50)
+    gis_checks: list[GISCheckRequest] = Field(default_factory=list, max_length=20)
+    max_findings: int = Field(default=2000, ge=1, le=2000)
