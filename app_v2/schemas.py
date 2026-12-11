@@ -182,10 +182,11 @@ class PipelineRuleTarget(BoundedModel):
     file_id: str = Field(..., min_length=1, max_length=128)
 
 class GISCheckRequest(BoundedModel):
-    kind: Literal["alignment", "gradient", "terrain"]
+    kind: Literal["alignment", "gradient", "terrain", "land_coverage", "earthwork"]
     record_id: str = Field(..., min_length=1, max_length=128)
     other_record_id: str | None = Field(default=None, max_length=128)
     dem_file_id: str | None = Field(default=None, max_length=128)
+    design_file_id: str | None = Field(default=None, max_length=128)
     tolerance: float = Field(..., gt=0, le=100000)
 
 

@@ -58,9 +58,11 @@ class MasterPipeline:
         for g in gis_checks:
             kind=g["kind"];rid=g["record_id"];other=g.get("other_record_id");dem=g.get("dem_file_id")
             if rid not in gis_rows or gis_rows[rid]["file_id"] not in selected:raise ValueError("GIS record must belong to selected files")
-            if kind=="alignment" and (other not in gis_rows or gis_rows[other]["file_id"] not in selected or dem is not None):raise ValueError("Select two alignment records")
-            if kind=="terrain" and (dem not in selected or other is not None):raise ValueError("Select registered DEM source")
-            if kind=="gradient" and (other is not None or dem is not None):raise ValueError("Gradient requires one profile")
+            design=g.get("design_file_id")
+            if kind in ("alignment","land_coverage") and (other not in gis_rows or gis_rows[other]["file_id"] not in selected or dem is not None or design is not None):raise ValueError("Select two geometry records")
+            if kind=="terrain" and (dem not in selected or other is not None or design is not None):raise ValueError("Select registered DEM source")
+            if kind=="gradient" and (other is not None or dem is not None or design is not None):raise ValueError("Gradient requires one profile")
+            if kind=="earthwork" and (dem not in selected or design not in selected or dem==design or other is not None):raise ValueError("Select distinct registered ground and formation rasters")
         standard_ids=set()
         for rule in rules.values():
             cfg=json.loads(rule["rule_logic_json"])
@@ -213,17 +215,22 @@ class MasterPipeline:
             if gis_checks:
                 stage("gis_validation")
                 from dpr_database_v2.backend.app.db.gis_validation import GISValidation
-                gis=GISValidation(db)
+                from dpr_database_v2.backend.app.db.gis_area_volume import AreaVolumeValidation
+                gis=GISValidation(db);area_volume=AreaVolumeValidation(db)
                 for g in gis_checks:
                     kind=g["kind"];rid=g["record_id"];tol=g["tolerance"];other=g.get("other_record_id");dem=g.get("dem_file_id")
+                    design=g.get("design_file_id")
                     needed={gis_rows[rid]["file_id"]}
                     if other:needed.add(gis_rows[other]["file_id"])
                     if dem:needed.add(dem)
+                    if design:needed.add(design)
                     if not needed<=valid:warn("GIS source unavailable; check deferred");counts["gis_checks_deferred"]+=1;continue
                     try:
                         if kind=="alignment":rs=gis.alignment(run,rid,other,tolerance_m=tol)
                         elif kind=="gradient":rs=gis.profile(run,rid,gradient_tolerance_pct=tol)
                         elif kind=="terrain":rs=gis.terrain(run,rid,dem,tolerance_m=tol)
+                        elif kind=="land_coverage":rs=area_volume.land_coverage(run,rid,other,tolerance_m2=tol)
+                        elif kind=="earthwork":rs=area_volume.earthwork(run,rid,dem,design,tolerance_m3=tol)
                         else:raise ValueError("Unsupported GIS check")
                         add_results(rs);counts["gis_checks_executed"]+=1;counts["gis_comparisons"]+=len(rs)
                     except ValueError:counts["gis_checks_deferred"]+=1;warn("GIS input or context unverified, unsupported or incomplete; check deferred")
