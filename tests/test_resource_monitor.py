@@ -88,6 +88,45 @@ class ResourceMonitorTests(unittest.TestCase):
             ResourceMonitor(max_samples=0)
         with self.assertRaises(ValueError):
             ResourceMonitor(min_available_ram_mb=-1)
+        with self.assertRaises(ValueError):
+            mon.check_budget(required_headroom_mb=float("nan"))
+
+    def test_exact_boundary_and_concurrent_sampling(self) -> None:
+        import threading
+
+        # Exact boundary: avail == min_available_ram_mb (512.0) and rss == max_process_rss_mb (1024.0) is allowed.
+        boundary_mon = ResourceMonitor(
+            max_samples=8,
+            min_available_ram_mb=512.0,
+            max_process_rss_mb=1024.0,
+            probe=lambda: {
+                "process_rss_mb": 1024.0,
+                "system_available_ram_mb": 512.0,
+                "system_total_ram_mb": 8000.0,
+                "telemetry_source": "synthetic",
+            },
+        )
+        dec = boundary_mon.check_budget(required_headroom_mb=0.0)
+        self.assertTrue(dec["allowed"])
+        self.assertEqual(dec["snapshot"]["ram_pressure"], "elevated")
+
+        # Thread-safe sampling under concurrent calls keeps bounded ring buffer intact.
+        errors: list[Exception] = []
+
+        def worker() -> None:
+            try:
+                for _ in range(10):
+                    boundary_mon.sample()
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(boundary_mon.summary()["sample_count"], 8)
 
 
 if __name__ == "__main__":

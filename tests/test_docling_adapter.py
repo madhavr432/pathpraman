@@ -10,6 +10,7 @@ import pymupdf
 
 from app_v2.db import DPRDatabase
 from app_v2.docling_adapter import LocalDoclingTableAdapter
+from app_v2.resource_monitor import ResourceMonitor
 
 
 def _make_pdf() -> bytes:
@@ -89,7 +90,19 @@ class DoclingAdapterTests(unittest.TestCase):
                     ],
                 )[0]
 
-                for path in (None, tmp_path / "missing_dir", empty_dir, non_model_dir):
+                # Partial dir with layout weights only (missing docling-project--docling-models) stays unavailable.
+                partial_dir = tmp_path / "partial_docling"
+                (partial_dir / "docling-project--docling-layout-heron").mkdir(parents=True)
+                (partial_dir / "docling-project--docling-layout-heron" / "model.safetensors").write_bytes(b"0")
+
+                # Complete dir shape with both layout + tableformer weight files reports available=True.
+                complete_dir = tmp_path / "complete_docling"
+                (complete_dir / "docling-project--docling-layout-heron").mkdir(parents=True)
+                (complete_dir / "docling-project--docling-layout-heron" / "model.safetensors").write_bytes(b"0")
+                (complete_dir / "docling-project--docling-models").mkdir(parents=True)
+                (complete_dir / "docling-project--docling-models" / "model.pt").write_bytes(b"0")
+
+                for path in (None, tmp_path / "missing_dir", empty_dir, non_model_dir, partial_dir):
                     adapter = LocalDoclingTableAdapter(db, artifacts_path=path)
                     self.assertFalse(adapter.is_available)
                     self.assertFalse(adapter.status()["available"])
@@ -98,6 +111,32 @@ class DoclingAdapterTests(unittest.TestCase):
                     self.assertFalse(res["available"])
                     self.assertEqual(res["tables"], [])
                     self.assertTrue(res["review_required"])
+
+                # Low available RAM cleanly defers inference without loading weights or crashing.
+                low_ram_monitor = ResourceMonitor(
+                    min_available_ram_mb=512.0,
+                    probe=lambda: {
+                        "process_rss_mb": 100.0,
+                        "system_available_ram_mb": 600.0,
+                        "system_total_ram_mb": 8000.0,
+                        "telemetry_source": "synthetic",
+                    },
+                )
+                deferred_adapter = LocalDoclingTableAdapter(
+                    db,
+                    artifacts_path=complete_dir,
+                    resource_monitor=low_ram_monitor,
+                    required_headroom_mb=256.0,
+                )
+                self.assertTrue(deferred_adapter.is_available)
+                def_res = deferred_adapter.extract_tables(run_id, fid)
+                self.assertEqual(def_res["status"], "deferred")
+                self.assertFalse(def_res["available"])
+                self.assertEqual(def_res["tables"], [])
+                self.assertTrue(def_res["review_required"])
+
+                with self.assertRaises(ValueError):
+                    LocalDoclingTableAdapter(db, num_threads=8)
 
                 # Runtime missing-model exception also degrades gracefully.
                 bad_adapter = LocalDoclingTableAdapter(
