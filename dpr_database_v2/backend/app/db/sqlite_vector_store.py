@@ -56,6 +56,19 @@ class SQLiteVectorStore:
             if len(v)!=384 or not all(math.isfinite(x) for x in v) or not any(v):
                 raise ValueError("Invalid embedding")
         return [sqlite_vec.serialize_float32(v) for v in vs]
+    def existing_passage(self,run_id,file_id,text,*,page=None,locator=None,section="",kind="dpr",edition="",revision=""):
+        """Return chunk IDs only when the persisted passage exactly matches current content and model."""
+        with self.db.lock:
+            f=self._file(run_id,file_id)
+            if f["ingestion_status"] in ("failed","protected"):raise ValueError("Source unavailable")
+            pid=digest(run_id,file_id,f["sha256"],page,locator or "",section,kind,edition,revision,self.embedder.model_id)
+            expected=[(digest(pid,a,b,t),a,b,t) for t,a,b in self.embedder.chunks(text)]
+            if not expected:return None
+            with self._connect() as c:
+                rows=c.execute("SELECT chunk_id,start_char,end_char,text,run_id,file_id,source_sha256,source_path,model_id FROM chunks WHERE passage_id=? LIMIT ?",(pid,len(expected)+1)).fetchall()
+            if len(rows)!=len(expected) or any((r["run_id"],r["file_id"],r["source_sha256"],r["source_path"],r["model_id"])!=(run_id,file_id,f["sha256"],f["relative_path"],self.embedder.model_id) for r in rows):return None
+            if sorted((r["chunk_id"],r["start_char"],r["end_char"],r["text"]) for r in rows)!=sorted(expected):return None
+            return [r[0] for r in expected]
     def index_passage(self,run_id,file_id,text,*,page=None,locator=None,
                       section="",kind="dpr",edition="",revision=""):
         if kind not in ("dpr","standard","contract"): raise ValueError("Invalid source type")
