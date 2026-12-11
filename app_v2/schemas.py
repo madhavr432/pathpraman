@@ -248,3 +248,18 @@ class BOQReviewRequest(BoundedModel):
     file_id: str = Field(..., min_length=1, max_length=128)
     sha256: str = Field(..., pattern=r"^[a-f0-9]{64}$")
     mappings: list[BOQMapping] = Field(..., min_length=1, max_length=100)
+
+
+class PolygonReviewRequest(BoundedModel):
+    sha256: str = Field(..., pattern=r"^[a-f0-9]{64}$")
+    geometry_role: Literal["required_land", "documented_acquired_land", "earthwork_corridor"]
+    alignment_id: str = Field(..., min_length=1, max_length=128)
+    revision: str = Field(..., min_length=1, max_length=128)
+    chainage_basis: Literal["Existing", "Design", "Reverse"]
+    coverage_id: str = Field(..., min_length=1, max_length=128)
+    review_note: str = Field(..., min_length=1, max_length=2000)
+    vertical_datum: str | None = Field(default=None, max_length=256)
+    elevation_unit: Literal["m"] | None = None
+    volume_basis: Literal["unadjusted_in_situ_geometric"] | None = None
+    stated_cut_m3: float | None = Field(default=None, ge=0, le=1e12)
+    stated_fill_m3: float | None = Field(default=None, ge=0, le=1e12)

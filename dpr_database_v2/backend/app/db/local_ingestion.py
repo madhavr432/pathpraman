@@ -153,6 +153,15 @@ class LocalIngestion:
                 for table,batch in rows.items():
                     for start in range(0,len(batch),100): db.analytical.save_rows(run_id,table,batch[start:start+100])
                 db.save_extracted_records(run_id,[dict(file_id=file_id,extractor_name="local-ingestion-v1",record_type="candidate_document",source_locator="document",output_path=relative,status="uncertain")])
+                if ext in (".kml",".kmz"):
+                    from .polygon_ingestion import extract_polygons
+                    try:
+                        polygons=extract_polygons(db,run_id,file_id)
+                        totals.update(polygon_candidates=polygons["polygon_candidates"],polygon_skipped=polygons["polygon_skipped"])
+                        if polygons["polygon_candidates"]:warnings.append("Polygon candidates require explicit review; holes unsupported for area checks")
+                        if polygons["polygon_skipped"]:warnings.append("Invalid or unsupported polygons skipped")
+                    except ValueError:
+                        warnings.append("Polygon extraction deferred; source exceeds bounds or is unsupported")
                 db.update_file_status(run_id,file_id,"uncertain","Partial extraction; domain review required")
                 return dict(file_id=file_id,status="uncertain",summary=totals,warnings=warnings,artifact=relative,review_required=True)
             except ProtectedFile:

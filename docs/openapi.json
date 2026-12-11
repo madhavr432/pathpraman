@@ -1180,6 +1180,67 @@
         }
       }
     },
+    "/api/runs/{run_id}/polygons/{record_id}/review": {
+      "post": {
+        "summary": "Polygon Review",
+        "operationId": "polygon_review_api_runs__run_id__polygons__record_id__review_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "record_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Record Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolygonReviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs/{run_id}/boq/mappings": {
       "post": {
         "summary": "Reviewed Boq",
@@ -1501,6 +1562,46 @@
                   "additionalProperties": true,
                   "title": "Response Add Requirement Api Runs  Run Id  Requirements Post"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "List Requirements",
+        "operationId": "list_requirements_api_runs__run_id__requirements_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -3947,6 +4048,131 @@
           "file_id"
         ],
         "title": "PipelineRuleTarget"
+      },
+      "PolygonReviewRequest": {
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256"
+          },
+          "geometry_role": {
+            "type": "string",
+            "enum": [
+              "required_land",
+              "documented_acquired_land",
+              "earthwork_corridor"
+            ],
+            "title": "Geometry Role"
+          },
+          "alignment_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Alignment Id"
+          },
+          "revision": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Revision"
+          },
+          "chainage_basis": {
+            "type": "string",
+            "enum": [
+              "Existing",
+              "Design",
+              "Reverse"
+            ],
+            "title": "Chainage Basis"
+          },
+          "coverage_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Coverage Id"
+          },
+          "review_note": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Review Note"
+          },
+          "vertical_datum": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vertical Datum"
+          },
+          "elevation_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "m"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elevation Unit"
+          },
+          "volume_basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "unadjusted_in_situ_geometric"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Basis"
+          },
+          "stated_cut_m3": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stated Cut M3"
+          },
+          "stated_fill_m3": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stated Fill M3"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sha256",
+          "geometry_role",
+          "alignment_id",
+          "revision",
+          "chainage_basis",
+          "coverage_id",
+          "review_note"
+        ],
+        "title": "PolygonReviewRequest"
       },
       "RasterReviewRequest": {
         "properties": {

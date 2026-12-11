@@ -49,3 +49,6 @@ POST /api/runs/{run_id}/jobs/pipeline returns 202 with a persisted job_id; GET /
 
 ## 8. Reviewed BOQ mapping (CG-017)
 POST /api/runs/{run_id}/boq/mappings (reviewer/admin only, scoped run) reads exact source workbook cells after SHA-256 verification. Submit file_id, sha256 and 1..100 mappings. Line items require worksheet, amount/quantity/rate cell, explicit quantity unit, INR currency and reviewer note. Subtotal/grand total requires previously reviewed member record IDs (1..99, disjoint membership). Identical mappings reuse stable records; conflicting reviews require a new run. Existing cost and total checks and master pipeline evaluate these rows, including safe amount-formula recalculation vs cached values. See docs/BOQ_REVIEW.md for full limits and legacy interface caveats.
+
+## 9. Source-bound rules and polygon review (CG-018)
+Verified rule registration requires a processed registered standard PDF, valid page locator, supported parameter/units/context/limit, and explicit approval note. GET /api/runs/{run_id}/requirements lists rule definitions and server-generated review metadata. KML/KMZ extraction discovers unverified polygon rows; POST /api/runs/{run_id}/polygons/{record_id}/review returns the reviewed record ID for GIS checks. See docs/RULES_AND_POLYGONS.md. No real IRC threshold or engineering approval inferred.

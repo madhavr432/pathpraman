@@ -69,6 +69,7 @@ def geometry_checks(engine,run_id,file_id,*,tolerance_m="0.01"):
             rows=[r for r in db.analytical.list_rows(run_id,table) if r["file_id"]==file_id]
             counts=Counter(r["source_locator"] for r in rows)
             for r in rows:
+                if table=="kmz_features" and r["geometry_type"]=="Polygon":continue
                 raw=parse(r["raw_json"]); units=parse(r["units_json"]); expected=stated=delta=None
                 method="Missing verified measurements, explicit geometry or units"
                 if status_ok(r) and counts[r["source_locator"]]==1:

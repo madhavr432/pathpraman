@@ -44,6 +44,7 @@ from app_v2.rate_limit import AuthRateLimiter
 from app_v2.schemas import (
     AddRequirementRequest,
     BOQReviewRequest,
+    PolygonReviewRequest,
     AnalyticalRowsRequest,
     CompletenessDecisionRequest,
     CostChecksRequest,
@@ -769,6 +770,17 @@ def create_app(
         except Exception as exc:
             raise _map_db_error(exc) from exc
 
+    @app.post("/api/runs/{run_id}/polygons/{record_id}/review",status_code=201)
+    def polygon_review(run_id: str,record_id: str,body: PolygonReviewRequest,principal: Principal=Depends(reviewer_role),db: DPRDatabase=Depends(get_db)):
+        authorize_run(principal,run_id)
+        try:
+            from dpr_database_v2.backend.app.db.polygon_ingestion import review_polygon
+            return review_polygon(db,run_id,record_id,body.model_dump(),principal.principal_id)
+        except ImportError as exc:
+            raise HTTPException(status_code=503,detail="GIS geometry dependencies unavailable") from exc
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
     @app.post("/api/runs/{run_id}/boq/mappings",status_code=201)
     def reviewed_boq(run_id: str,body: BOQReviewRequest,principal: Principal=Depends(reviewer_role),db: DPRDatabase=Depends(get_db)):
         authorize_run(principal,run_id)
@@ -790,6 +802,8 @@ def create_app(
         try:
             if table=="cost_rows" and any(isinstance(row.get("raw"),dict) and (set(row["raw"]) & {"boq_review_version","reviewed_by","recalculation"}) for row in body.rows):
                 raise ValueError("Reviewed BOQ metadata is reserved for boq/mappings")
+            if table=="kmz_features" and any(isinstance(row.get("raw"),dict) and (set(row["raw"]) & {"polygon_review_version","polygon_candidate_version","candidate_record_id","reviewed_by"}) for row in body.rows):
+                raise ValueError("Polygon review metadata is reserved for source extraction and review")
             record_ids = db.analytical.save_rows(run_id, table, body.rows)
             return {"run_id": run_id, "table": table, "record_ids": record_ids}
         except Exception as exc:
@@ -841,39 +855,18 @@ def create_app(
         db: DPRDatabase = Depends(get_db),
     ) -> dict[str, Any]:
         authorize_run(principal, run_id)
-        if body.verification_status == "verified" and not (body.units and body.units.strip()):
-            raise HTTPException(status_code=400, detail="Verified rules require explicit units")
+        try:
+            from dpr_database_v2.backend.app.db.rule_registry import register_rule
+            return register_rule(db,run_id,body.model_dump(),principal.principal_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/runs/{run_id}/requirements")
+    def list_requirements(run_id: str, principal: Principal = Depends(any_role), db: DPRDatabase = Depends(get_db)):
+        authorize_run(principal,run_id)
         try:
             db.get_run(run_id)
-            db.add_requirement(
-                run_id,
-                body.requirement_id,
-                body.standard_title,
-                edition_year=body.edition_year,
-                clause_ref=body.clause_ref,
-                rule_logic=body.rule_logic,
-                units=body.units,
-                verification_status=body.verification_status,
-                applicability=body.applicability,
-                authoritative_source=body.authoritative_source,
-                exception_source=body.exception_source,
-            )
-            db.log_event(
-                run_id,
-                "rule_registration",
-                "info",
-                (
-                    f"requirement={body.requirement_id} verification={body.verification_status} "
-                    f"applicability={body.applicability} approved_by={principal.principal_id}"
-                ),
-            )
-            return {
-                "run_id": run_id,
-                "requirement_id": body.requirement_id,
-                "approved_by": principal.principal_id,
-                "verification_status": body.verification_status,
-                "applicability": body.applicability,
-            }
+            return db.op.rows("SELECT * FROM requirements WHERE run_id=? ORDER BY requirement_id",(run_id,))
         except Exception as exc:
             raise _map_db_error(exc) from exc
 

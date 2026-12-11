@@ -239,15 +239,15 @@ class AppV2SecurityTests(unittest.TestCase):
                     },
                 ).json()["finding_id"]
 
-                # Unprivileged rule approval rejected for ingestion and reviewer.
+                # Unprivileged rule registration rejected for ingestion and reviewer.
                 req_payload = {
                     "requirement_id": "IRC-TEST-1",
                     "standard_title": "Synthetic Standard",
                     "edition_year": 2020,
                     "clause_ref": "1.1",
                     "units": "m",
-                    "verification_status": "verified",
-                    "applicability": "applicable",
+                    "verification_status": "unverified",
+                    "applicability": "unknown",
                     "authoritative_source": "synthetic",
                 }
                 self.assertEqual(

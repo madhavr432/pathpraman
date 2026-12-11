@@ -1,4 +1,4 @@
-import unittest,tempfile
+import unittest,tempfile,hashlib
 from collections import Counter
 from backend.app.db import DPRDatabase
 from backend.app.db.engineering_validation import EngineeringValidation
@@ -8,7 +8,8 @@ class EngineeringTests(unittest.TestCase):
    with DPRDatabase(tmp,engine) as db:
     run=db.create_run("Synthetic"); other=db.create_run("Other")
     def reg(name,ext="pdf"):
-     return db.register_uploaded_files(run,[dict(original_name=name,relative_path="uploads/"+name,extension=ext,size_bytes=1,sha256="a"*64,ingestion_status="processed")])[0]
+     data=b"synthetic fixture";(db.op.run_root(run)/"uploads"/name).write_bytes(data)
+     return db.register_uploaded_files(run,[dict(original_name=name,relative_path="uploads/"+name,extension=ext,size_bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),ingestion_status="processed")])[0]
     f=reg("cost.xlsx","xlsx"); geometry=reg("geometry.pdf"); std=reg("synthetic_standard.pdf")
     v=EngineeringValidation(db)
     rows=[]
