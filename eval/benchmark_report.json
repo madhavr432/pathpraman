@@ -1,0 +1,523 @@
+{
+  "benchmark_version": "1.0.0",
+  "timestamp_utc": "2026-12-11T20:09:43.860145+00:00",
+  "dataset_size": 30,
+  "cases_executed": 30,
+  "cases_unsupported": 0,
+  "assumptions": [
+    "Synthetic fictional fixtures only; does not establish real-world accuracy on NHAI DPRs.",
+    "CPU-only deterministic Tier-1 execution using sqlite_test analytical backend.",
+    "OCR/VLM Tier-2 checks are excluded (0 Tier-2 cases in this deterministic suite)."
+  ],
+  "metric_definitions": {
+    "precision": "TP / (TP + FP) over binary discrepancy vs pass cases",
+    "recall": "TP / (TP + FN) over discrepancy ground-truth cases",
+    "evidence_completeness_rate": "Fraction of evidence-requiring cases with valid Finding/Source locators",
+    "overall_exact_match_rate": "Fraction of all 30 cases where actual_outcome == expected_outcome"
+  },
+  "binary_detection_metrics": {
+    "true_positives": 11,
+    "false_positives": 0,
+    "true_negatives": 9,
+    "false_negatives": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+  },
+  "multi_class_summary": {
+    "correctly_unevaluated": 6,
+    "correctly_needs_review": 3,
+    "correctly_exception": 1,
+    "overall_exact_match_rate": 1.0
+  },
+  "evidence_completeness_rate": 1.0,
+  "deterministic_vs_vlm_breakdown": {
+    "tier_1_deterministic_cases": 30,
+    "tier_2_ocr_vlm_cases": 0
+  },
+  "by_category": {
+    "tcs_schedule": {
+      "total": 10,
+      "matched": 10,
+      "failed": 0
+    },
+    "cost_boq": {
+      "total": 5,
+      "matched": 5,
+      "failed": 0
+    },
+    "curve_hcr_vcr": {
+      "total": 5,
+      "matched": 5,
+      "failed": 0
+    },
+    "pavement_kmz": {
+      "total": 5,
+      "matched": 5,
+      "failed": 0
+    },
+    "hygiene": {
+      "total": 5,
+      "matched": 5,
+      "failed": 0
+    }
+  },
+  "failed_cases": [],
+  "runtime_seconds": 1.3031,
+  "peak_memory_mb": 595.3,
+  "cases": [
+    {
+      "case_id": "TCS-01",
+      "category": "tcs_schedule",
+      "description": "Valid wrapped Design TCS row",
+      "expected_outcome": "pass",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "pass",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "rows": 1
+      }
+    },
+    {
+      "case_id": "TCS-02",
+      "category": "tcs_schedule",
+      "description": "TCS paved shoulder width below 1.5m (IRC:SP:84 Cl. 2.6)",
+      "expected_outcome": "discrepancy",
+      "expected_evidence_required": true,
+      "controlled_injection": "tcs_width_mismatch",
+      "actual_outcome": "discrepancy",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "result_status": "difference"
+      }
+    },
+    {
+      "case_id": "TCS-03",
+      "category": "tcs_schedule",
+      "description": "TCS carriageway width below 7.0m (IRC:SP:84 Cl. 2.4)",
+      "expected_outcome": "discrepancy",
+      "expected_evidence_required": true,
+      "controlled_injection": null,
+      "actual_outcome": "discrepancy",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "result_status": "difference"
+      }
+    },
+    {
+      "case_id": "TCS-04",
+      "category": "tcs_schedule",
+      "description": "TCS carriageway width compliant (>=7.0m)",
+      "expected_outcome": "pass",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "pass",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "result_status": "match"
+      }
+    },
+    {
+      "case_id": "TCS-05",
+      "category": "tcs_schedule",
+      "description": "Malformed TCS row (chainage_end < chainage_start)",
+      "expected_outcome": "needs_review",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "needs_review",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "validation_errors": [
+          "chainage_end_before_start"
+        ]
+      }
+    },
+    {
+      "case_id": "TCS-06",
+      "category": "tcs_schedule",
+      "description": "Missing TCS length (must not convert to zero)",
+      "expected_outcome": "needs_review",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "needs_review",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "length_m": null
+      }
+    },
+    {
+      "case_id": "TCS-07",
+      "category": "tcs_schedule",
+      "description": "Existing vs Design Schedule A/B without Appendix A-IV mapping",
+      "expected_outcome": "not_evaluated",
+      "expected_evidence_required": true,
+      "controlled_injection": "missing_appendix_mapping",
+      "actual_outcome": "not_evaluated",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "blocked_count": 1
+      }
+    },
+    {
+      "case_id": "TCS-08",
+      "category": "tcs_schedule",
+      "description": "Existing vs Design Schedule A/B with verified Appendix A-IV mapping",
+      "expected_outcome": "discrepancy",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "discrepancy",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "status": "difference",
+        "mapping_locator": "app_a4.pdf: page 1, row 1",
+        "existing_length_m": 10000.0,
+        "design_length_m": 9500.0,
+        "delta_m": 500.0
+      }
+    },
+    {
+      "case_id": "TCS-09",
+      "category": "tcs_schedule",
+      "description": "Not applicable chainage basis excluded from join",
+      "expected_outcome": "not_evaluated",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "not_evaluated",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "comparisons": [
+          {
+            "status": "not_evaluated",
+            "reason": "non_comparable_basis:Not applicable"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "TCS-10",
+      "category": "tcs_schedule",
+      "description": "Uncertain TCS extraction not promoted to confirmed defect",
+      "expected_outcome": "not_evaluated",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "not_evaluated",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "result_status": "not_evaluated"
+      }
+    },
+    {
+      "case_id": "COST-01",
+      "category": "cost_boq",
+      "description": "BOQ rate tampering (qty * rate != amount)",
+      "expected_outcome": "discrepancy",
+      "expected_evidence_required": true,
+      "controlled_injection": "rate_tampering",
+      "actual_outcome": "discrepancy",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "result_status": "difference"
+      }
+    },
+    {
+      "case_id": "COST-02",
+      "category": "cost_boq",
+      "description": "Valid BOQ line arithmetic",
+      "expected_outcome": "pass",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "pass",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "result_status": "match"
+      }
+    },
+    {
+      "case_id": "COST-03",
+      "category": "cost_boq",
+      "description": "RECAP vs PPTX equivalent in INR Cr vs Lakhs",
+      "expected_outcome": "pass",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "pass",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "comparisons": [
+          {
+            "category": "civil_cost",
+            "status": "match",
+            "abs_delta_cr": 0.0,
+            "pct_delta": 0.0,
+            "left_locator": "recap.xlsx: RECAP (HAM)!B2",
+            "right_locator": "ppt_ok.pptx: slide 1, shape 'TextBox 1'"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "COST-04",
+      "category": "cost_boq",
+      "description": "RECAP vs PPTX genuine HAM cost discrepancy",
+      "expected_outcome": "discrepancy",
+      "expected_evidence_required": true,
+      "controlled_injection": null,
+      "actual_outcome": "discrepancy",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "findings": 1
+      }
+    },
+    {
+      "case_id": "COST-05",
+      "category": "cost_boq",
+      "description": "Incompatible cost scopes (Civil Cost vs Total Project Cost)",
+      "expected_outcome": "pass",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "pass",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "scope_isolated": true
+      }
+    },
+    {
+      "case_id": "CURVE-01",
+      "category": "curve_hcr_vcr",
+      "description": "HCR radius below 400m at 100 km/h (IRC:SP:84 Cl. 2.9.2)",
+      "expected_outcome": "discrepancy",
+      "expected_evidence_required": true,
+      "controlled_injection": "hcr_radius_violation",
+      "actual_outcome": "discrepancy",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "result_status": "difference"
+      }
+    },
+    {
+      "case_id": "CURVE-02",
+      "category": "curve_hcr_vcr",
+      "description": "HCR radius compliant (>=400m at 100 km/h)",
+      "expected_outcome": "pass",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "pass",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "result_status": "match"
+      }
+    },
+    {
+      "case_id": "CURVE-03",
+      "category": "curve_hcr_vcr",
+      "description": "HCR curve with Unknown chainage basis",
+      "expected_outcome": "not_evaluated",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "not_evaluated",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "result_status": "not_evaluated"
+      }
+    },
+    {
+      "case_id": "CURVE-04",
+      "category": "curve_hcr_vcr",
+      "description": "Valid Schedule D exception with verified file SHA-256",
+      "expected_outcome": "exception",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "exception",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "reason": "Verified contract exception applies"
+      }
+    },
+    {
+      "case_id": "CURVE-05",
+      "category": "curve_hcr_vcr",
+      "description": "Pending/unverified VCR K-value rule",
+      "expected_outcome": "not_evaluated",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "not_evaluated",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "status": "pending_verification"
+      }
+    },
+    {
+      "case_id": "PAV-01",
+      "category": "pavement_kmz",
+      "description": "KMZ centerline length vs Draft DPR stated length mismatch",
+      "expected_outcome": "discrepancy",
+      "expected_evidence_required": true,
+      "controlled_injection": null,
+      "actual_outcome": "discrepancy",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "findings": 1
+      }
+    },
+    {
+      "case_id": "PAV-02",
+      "category": "pavement_kmz",
+      "description": "Empty KMZ geometry (not treated as confirmed mismatch)",
+      "expected_outcome": "pass",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "pass",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "findings": 0
+      }
+    },
+    {
+      "case_id": "PAV-03",
+      "category": "pavement_kmz",
+      "description": "KMZ vs Existing chainage basis length safely skipped",
+      "expected_outcome": "not_evaluated",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "not_evaluated",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "comparisons": [
+          {
+            "status": "confirmed_document_difference",
+            "delta_km": 5.5007,
+            "kmz_km": 9.9993,
+            "other_km": 15.5,
+            "source_locator": "dpr_len.pdf: page 1"
+          },
+          {
+            "status": "not_evaluated",
+            "reason": "existing_basis_not_compared_to_proposed_kmz",
+            "source_locator": "dpr_len.pdf: page 1"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "PAV-04",
+      "category": "pavement_kmz",
+      "description": "Pavement DBM thickness unit normalization match (10 cm vs 100 mm)",
+      "expected_outcome": "pass",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "pass",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "dbm": "10 cm == 100 mm"
+      }
+    },
+    {
+      "case_id": "PAV-05",
+      "category": "pavement_kmz",
+      "description": "Pavement design traffic MSA mismatch across documents",
+      "expected_outcome": "discrepancy",
+      "expected_evidence_required": true,
+      "controlled_injection": null,
+      "actual_outcome": "discrepancy",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "findings": 1
+      }
+    },
+    {
+      "case_id": "HYG-01",
+      "category": "hygiene",
+      "description": "Hidden Excel #REF! formula error",
+      "expected_outcome": "discrepancy",
+      "expected_evidence_required": true,
+      "controlled_injection": "hidden_excel_ref_error",
+      "actual_outcome": "discrepancy",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "errors": 1
+      }
+    },
+    {
+      "case_id": "HYG-02",
+      "category": "hygiene",
+      "description": "Stale template leak in PDF metadata (/Title)",
+      "expected_outcome": "discrepancy",
+      "expected_evidence_required": true,
+      "controlled_injection": null,
+      "actual_outcome": "discrepancy",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "leaks": 1
+      }
+    },
+    {
+      "case_id": "HYG-03",
+      "category": "hygiene",
+      "description": "Blank Appendix A-IV placeholder in DPR PDF",
+      "expected_outcome": "discrepancy",
+      "expected_evidence_required": true,
+      "controlled_injection": null,
+      "actual_outcome": "discrepancy",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "blank_appendices": 1
+      }
+    },
+    {
+      "case_id": "HYG-04",
+      "category": "hygiene",
+      "description": "Clean PDF and PPTX without stale leaks",
+      "expected_outcome": "pass",
+      "expected_evidence_required": false,
+      "controlled_injection": null,
+      "actual_outcome": "pass",
+      "matched": true,
+      "evidence_valid": false,
+      "details": {
+        "leaks": 0
+      }
+    },
+    {
+      "case_id": "HYG-05",
+      "category": "hygiene",
+      "description": "Uncertain cost extraction remains needs_review",
+      "expected_outcome": "needs_review",
+      "expected_evidence_required": true,
+      "controlled_injection": null,
+      "actual_outcome": "needs_review",
+      "matched": true,
+      "evidence_valid": true,
+      "details": {
+        "findings": 1
+      }
+    }
+  ]
+}
