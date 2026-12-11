@@ -3,6 +3,10 @@ __pycache__/
 .venv/
 .env*
 .pytest_cache/
+node_modules/
+frontend/dist/
+
+# Local runtime & database artifacts (NEVER COMMIT)
 data/
 data_v2/
 data_v2_demo/
@@ -18,19 +22,40 @@ models/
 .huggingface/
 *.duckdb*
 *.sqlite*
-*.pdf
-*.xlsx
-*.pptx
-*.kmz
-*.zip
+*.db
+*.db-*
+*.log
 vector_backend.json*
 .vector-migration-*/
 vector_migration_backup/
 
-# Additional private artifacts
+# NHAI sample DPR folders & private source files (NEVER COMMIT)
+PATSC Documents-*/
+Plan & Profile & Alignment Data/
+Reports-*/
+Technical Schedules */
+Typical Cross Sections-*/
+*.pdf
+*.xlsx
+*.xls
+*.xlsm
+*.pptx
+*.kmz
 *.kml
 *.tif
 *.tiff
+*.zip
+*.7z
+*.rar
+*.parquet
+*.csv
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.mp4
+*.jsonl
+*.bak
 *.onnx
 *.safetensors
 *.bin
@@ -40,46 +65,8 @@ vector_migration_backup/
 *.pfx
 *.p12
 *.crt
-*.db
-*.db-*
-*.log
-*.7z
-*.rar
-*.parquet
-*.csv
 *.docx
-*.xls
-*.xlsm
-*.png
-*.jpg
-*.jpeg
-*.webp
-*.mp4
-*.jsonl
-*.bak
-*.zip
+AI_Assisted_DPR_Review_Chat.md
 ANTIGRAVITY_REPLY_*
 ANTIGRAVITY_HANDOFF*
 !.env.example
-﻿# NHAI sample DPR folders & private data (NEVER COMMIT)
-PATSC Documents-*/
-Plan & Profile & Alignment Data/
-Reports-*/
-Technical Schedules */
-Typical Cross Sections-*/
-*.pdf
-*.xlsx
-*.xls
-*.pptx
-*.kmz
-*.zip
-data/
-runs/
-evidence/
-*.sqlite
-*.duckdb
-__pycache__/
-.venv/
-node_modules/
-frontend/dist/
-.env

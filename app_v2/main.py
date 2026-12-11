@@ -100,10 +100,11 @@ def _is_loopback_origin(origin: str) -> bool:
 
 
 class LocalSecurityMiddleware:
-    """ASGI middleware enforcing localhost-only access, size caps, and security headers."""
+    """ASGI middleware enforcing localhost-only access, size caps, loopback CORS, and security headers."""
 
-    def __init__(self, app: Any) -> None:
+    def __init__(self, app: Any, *, max_upload_request_bytes: int = MAX_UPLOAD_REQUEST_BYTES) -> None:
         self.app = app
+        self.max_upload_request_bytes = max_upload_request_bytes
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -126,13 +127,32 @@ class LocalSecurityMiddleware:
             await self._send_json(send, 403, {"detail": "Cross-origin requests are disabled"})
             return
 
+        cors_headers: list[tuple[bytes, bytes]] = []
+        if origin:
+            cors_headers = [
+                (b"access-control-allow-origin", origin.encode("latin1")),
+                (b"access-control-allow-methods", b"GET, POST, PATCH, PUT, DELETE, OPTIONS"),
+                (b"access-control-allow-headers", b"Authorization, Content-Type"),
+                (b"vary", b"Origin"),
+            ]
+            if scope.get("method") == "OPTIONS":
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 200,
+                        "headers": [(b"content-length", b"0"), *cors_headers],
+                    }
+                )
+                await send({"type": "http.response.body", "body": b""})
+                return
+
         query_bytes = scope.get("query_string", b"")
         if len(query_bytes) > MAX_QUERY_LENGTH:
             await self._send_json(send, 414, {"detail": "Query string exceeds maximum length"})
             return
 
         body_limit = (
-            MAX_UPLOAD_REQUEST_BYTES
+            self.max_upload_request_bytes
             if scope.get("method") == "POST"
             and re.fullmatch(r"/api/runs/[^/]+/uploads", scope.get("path", ""))
             else MAX_BODY_BYTES
@@ -166,6 +186,7 @@ class LocalSecurityMiddleware:
                         (b"x-content-type-options", b"nosniff"),
                         (b"x-frame-options", b"DENY"),
                         (b"cache-control", b"no-store"),
+                        *cors_headers,
                     ]
                 )
                 message = {**message, "headers": resp_headers}
@@ -349,6 +370,7 @@ def create_app(
     tls_config: LocalTLSConfig | None = None,
     production_guard: bool | None = None,
     docling_factory: Any | None = None,
+    max_upload_bytes: int | None = None,
 ) -> FastAPI:
     """Construct the secured v2 FastAPI app.
 
@@ -374,6 +396,7 @@ def create_app(
 
     resolved_tls = tls_config or LocalTLSConfig.from_env()
     resolved_tls.validate()
+    resolved_max_upload = max_upload_bytes if max_upload_bytes is not None else MAX_UPLOAD_BYTES
     resolved_prod_guard = (
         production_guard
         if production_guard is not None
@@ -428,7 +451,7 @@ def create_app(
         description="Local fail-closed FastAPI integration for dpr_database_v2.",
         lifespan=lifespan,
     )
-    app.add_middleware(LocalSecurityMiddleware)
+    app.add_middleware(LocalSecurityMiddleware, max_upload_request_bytes=resolved_max_upload + 65_536)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
@@ -539,6 +562,55 @@ def create_app(
             "demo_mode": request.app.state.demo_mode,
         }
 
+    @app.get("/api/rulebook")
+    def get_rulebook(_principal: Principal = Depends(any_role)) -> dict[str, Any]:
+        return {
+            "offline_only": True,
+            "not_evaluated_label": "Not evaluated / मूल्यांकित नहीं",
+            "standards": [
+                {
+                    "id": "IRC-SP-84-2019",
+                    "title": "Manual of Specifications & Standards for Four Laning of Highways (IRC:SP:84-2019)",
+                    "body": "IRC",
+                    "edition": "2019",
+                    "domains": ["Geometric Design", "Typical Cross Sections", "Pavement"],
+                    "mvp_support_status": "Partially supported (curve/pavement numeric rules when verified)",
+                },
+                {
+                    "id": "IRC-SP-23-1983",
+                    "title": "Vertical Curves for Highways (IRC:SP:23)",
+                    "body": "IRC",
+                    "edition": "1983",
+                    "domains": ["Vertical Alignment", "K-Value"],
+                    "mvp_support_status": "Supported via deterministic Curve Reports check",
+                },
+                {
+                    "id": "IRC-37-2018",
+                    "title": "Guidelines for the Design of Flexible Pavements (IRC:37-2018)",
+                    "body": "IRC",
+                    "edition": "2018",
+                    "domains": ["Pavement Crust", "MSA / CBR / IITPAVE"],
+                    "mvp_support_status": "Tier 2 Visual Extraction + Officer Verification",
+                },
+                {
+                    "id": "MORTH-REV5",
+                    "title": "MoRTH Specifications for Road and Bridge Works (5th Revision)",
+                    "body": "MoRTH",
+                    "edition": "2013",
+                    "domains": ["BOQ Items", "Quality & Earthwork"],
+                    "mvp_support_status": "BOQ Arithmetic Automated; Specification Clauses Not Evaluated",
+                },
+                {
+                    "id": "NHAI-SCHEDULES",
+                    "title": "Concession Agreement Technical Schedules (Schedule A, B, C, D — HAM/EPC)",
+                    "body": "NHAI / Contract",
+                    "edition": "Project Specific",
+                    "domains": ["Chainages", "TCS Scope", "Authorized Speed Exceptions"],
+                    "mvp_support_status": "Supported (3-Way Schedule & Schedule D Exception Traceability)",
+                },
+            ],
+        }
+
     @app.get("/api/semantic/status")
     def semantic_status(
         _principal: Principal = Depends(any_role),
@@ -555,7 +627,12 @@ def create_app(
         if "*" not in principal.run_ids:
             raise HTTPException(status_code=403, detail="Creating runs requires wildcard run scope")
         try:
-            run_id = db.create_run(body.project_name, body.package_mode)
+            run_id = db.create_run(
+                body.project_name,
+                body.package_mode,
+                revision_label=body.revision_label,
+                parent_run_id=body.parent_run_id,
+            )
             return db.get_run(run_id)
         except Exception as exc:
             raise _map_db_error(exc) from exc
@@ -654,7 +731,7 @@ def create_app(
     ) -> dict[str, Any]:
         authorize_run(principal, run_id)
         try:
-            return await store_uploaded_file(db, run_id, file)
+            return await store_uploaded_file(db, run_id, file, max_bytes=resolved_max_upload)
         except Exception as exc:
             raise _map_db_error(exc) from exc
 
@@ -1189,6 +1266,7 @@ def create_app(
             raise _map_db_error(exc) from exc
 
     @app.patch("/api/runs/{run_id}/completeness/{item_id}/decision")
+    @app.patch("/api/runs/{run_id}/completeness/{item_id}")
     def decide_completeness(
         run_id: str,
         item_id: str,
@@ -1209,6 +1287,7 @@ def create_app(
             raise _map_db_error(exc) from exc
 
     @app.get("/api/runs/{run_id}/judgement")
+    @app.get("/api/runs/{run_id}/judgement-checklist")
     def list_judgement(
         run_id: str,
         principal: Principal = Depends(any_role),
@@ -1231,7 +1310,13 @@ def create_app(
         authorize_run(principal, run_id)
         try:
             db.get_run(run_id)
-            db.add_judgement_item(run_id, body.item_id, body.title, source_ref=body.source_ref)
+            db.add_judgement_item(
+                run_id,
+                body.item_id,
+                body.title,
+                source_ref=body.source_ref,
+                category=body.category,
+            )
             return next(
                 row for row in db.list_judgement(run_id) if row["item_id"] == body.item_id
             )
@@ -1239,6 +1324,7 @@ def create_app(
             raise _map_db_error(exc) from exc
 
     @app.patch("/api/runs/{run_id}/judgement/{item_id}/decision")
+    @app.patch("/api/runs/{run_id}/judgement-checklist/{item_id}")
     def decide_judgement(
         run_id: str,
         item_id: str,
@@ -1361,6 +1447,7 @@ def create_app(
             raise _map_db_error(exc) from exc
 
     @app.get("/api/runs/{run_id}/export")
+    @app.get("/api/runs/{run_id}/export/json")
     def export_run(
         run_id: str,
         principal: Principal = Depends(any_role),

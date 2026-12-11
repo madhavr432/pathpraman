@@ -387,6 +387,31 @@
         }
       }
     },
+    "/api/rulebook": {
+      "get": {
+        "summary": "Get Rulebook",
+        "operationId": "get_rulebook_api_rulebook_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Rulebook Api Rulebook Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/semantic/status": {
       "get": {
         "summary": "Semantic Status",
@@ -1988,7 +2013,6 @@
                   "enum": [
                     "critical",
                     "major",
-                    "moderate",
                     "minor",
                     "advisory"
                   ],
@@ -2490,6 +2514,71 @@
         }
       }
     },
+    "/api/runs/{run_id}/completeness/{item_id}": {
+      "patch": {
+        "summary": "Decide Completeness",
+        "operationId": "decide_completeness_api_runs__run_id__completeness__item_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletenessDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Decide Completeness Api Runs  Run Id  Completeness  Item Id  Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs/{run_id}/completeness/{item_id}/decision": {
       "patch": {
         "summary": "Decide Completeness",
@@ -2538,6 +2627,55 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Decide Completeness Api Runs  Run Id  Completeness  Item Id  Decision Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/judgement-checklist": {
+      "get": {
+        "summary": "List Judgement",
+        "operationId": "list_judgement_api_runs__run_id__judgement_checklist_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response List Judgement Api Runs  Run Id  Judgement Checklist Get"
                 }
               }
             }
@@ -2641,6 +2779,71 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Add Judgement Item Api Runs  Run Id  Judgement Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/judgement-checklist/{item_id}": {
+      "patch": {
+        "summary": "Decide Judgement",
+        "operationId": "decide_judgement_api_runs__run_id__judgement_checklist__item_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JudgementDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Decide Judgement Api Runs  Run Id  Judgement Checklist  Item Id  Patch"
                 }
               }
             }
@@ -2941,6 +3144,52 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Semantic Search Api Runs  Run Id  Semantic Search Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/export/json": {
+      "get": {
+        "summary": "Export Run",
+        "operationId": "export_run_api_runs__run_id__export_json_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Export Run Api Runs  Run Id  Export Json Get"
                 }
               }
             }
@@ -3460,6 +3709,25 @@
             ],
             "title": "Package Mode",
             "default": "Unknown"
+          },
+          "revision_label": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Revision Label",
+            "default": "R1"
+          },
+          "parent_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Run Id"
           }
         },
         "additionalProperties": false,
@@ -3824,6 +4092,7 @@
               "pending",
               "reviewed",
               "needs_info",
+              "clarification_required",
               "not_applicable"
             ],
             "title": "Decision"
@@ -3873,6 +4142,13 @@
               }
             ],
             "title": "Source Ref"
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Category",
+            "default": "general"
           }
         },
         "additionalProperties": false,
@@ -4617,6 +4893,28 @@
             "type": "string",
             "minLength": 1,
             "title": "Source Label"
+          },
+          "source_role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "source_a",
+                  "source_b",
+                  "supporting_rule"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Role"
+          },
+          "sort_order": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Sort Order",
+            "default": 0
           },
           "page_number": {
             "anyOf": [

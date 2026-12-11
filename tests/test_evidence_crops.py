@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import pymupdf
+from pdf_fixture import make_synthetic_pdf
 
 from app_v2.db import DPRDatabase
 from app_v2.evidence_crops import EvidenceCropper, MAX_CROPS_PER_BATCH
@@ -14,21 +14,12 @@ from dpr_database_v2.backend.app.db.local_ingestion import ProtectedFile
 
 
 def _make_synthetic_pdf(*, encrypt: bool = False) -> bytes:
-    doc = pymupdf.open()
-    p1 = doc.new_page(width=400, height=300)
-    p1.insert_text((40, 60), "Synthetic Table Cell A = 123")
-    p2 = doc.new_page(width=400, height=300)
-    p2.insert_text((40, 80), "Synthetic Page 2 Value = 456")
-    if encrypt:
-        data = doc.tobytes(
-            encryption=pymupdf.PDF_ENCRYPT_AES_256,
-            owner_pw="owner-synth",
-            user_pw="user-synth",
-        )
-    else:
-        data = doc.tobytes()
-    doc.close()
-    return data
+    return make_synthetic_pdf(
+        ["Synthetic Table Cell A = 123", "Synthetic Page 2 Value = 456"],
+        width=400,
+        height=300,
+        encrypt=encrypt,
+    )
 
 
 class EvidenceCropTests(unittest.TestCase):
@@ -107,10 +98,7 @@ class EvidenceCropTests(unittest.TestCase):
                 self.assertEqual(res_bl["png_sha256"], res_pts["png_sha256"])
 
                 # Large PDF page is safely clamped within MAX_CROP_SIDE_PX.
-                big_doc = pymupdf.open()
-                big_doc.new_page(width=3000, height=2000)
-                big_bytes = big_doc.tobytes()
-                big_doc.close()
+                big_bytes = make_synthetic_pdf(["Oversized page"], width=3000, height=2000)
                 big_rel = "uploads/big.pdf"
                 (db.op.run_root(run_id) / big_rel).write_bytes(big_bytes)
                 big_fid = db.register_uploaded_files(

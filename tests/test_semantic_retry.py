@@ -1,7 +1,7 @@
 """Synthetic acceptance for bounded progressive semantic retries, both vector stores."""
 import importlib.util,tempfile,unittest
 from pathlib import Path
-import pymupdf
+from pdf_fixture import make_synthetic_pdf
 from fastapi.testclient import TestClient
 from app_v2.main import create_app
 from app_v2.provision_tokens import provision_token
@@ -15,9 +15,7 @@ class SemanticRetryTests(unittest.TestCase):
             h={"Authorization":"Bearer "+token}
             with TestClient(create_app(data_dir=p/"runtime",auth_file=auth,embedder=_SyntheticEmbedding(),vector_backend=backend),base_url="http://127.0.0.1") as c:
                 run=c.post("/api/runs",headers=h,json={"project_name":"Synthetic retry"}).json()["run_id"];prefix=f"/api/runs/{run}"
-                doc=pymupdf.open()
-                for i in range(3):doc.new_page().insert_text((30,50),"Synthetic road gradient page "+str(i+1))
-                data=doc.tobytes();doc.close()
+                data = make_synthetic_pdf([f"Synthetic road gradient page {i + 1}" for i in range(3)])
                 r=c.post(prefix+"/uploads",headers=h,files={"file":("fixture.pdf",data,"application/pdf")});self.assertEqual(r.status_code,201,r.text)
                 fid=r.json()["file_id"]
                 for i in range(3):

@@ -1,7 +1,7 @@
 """Synthetic rule-source approval and full pipeline provenance; no real IRC thresholds."""
 import tempfile,unittest,json
 from pathlib import Path
-import pymupdf
+from pdf_fixture import make_synthetic_pdf
 from fastapi.testclient import TestClient
 from app_v2.main import create_app
 from app_v2.provision_tokens import provision_token
@@ -20,7 +20,7 @@ class RuleRegistryTests(unittest.TestCase):
                 other=c.post("/api/runs",headers=h,json={"project_name":"Other fixture"}).json()["run_id"]
                 prefix=f"/api/runs/{run}"
                 def upload(name,content):
-                    doc=pymupdf.open();doc.new_page().insert_text((30,50),content);data=doc.tobytes();doc.close()
+                    data = make_synthetic_pdf([content])
                     x=c.post(prefix+"/uploads",headers=w,files={"file":(name,data,"application/pdf")})
                     self.assertEqual(x.status_code,201,x.text)
                     return x.json()

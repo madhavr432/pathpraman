@@ -18,18 +18,13 @@ def save_reviewed_boq(db,run,fid,sha256,mappings,reviewer):
     if not reviewer or not 1<=len(mappings)<=100:raise ValueError("Reviewer and 1..100 mappings required")
     with db.lock:
         f,data=verified_bytes(db,run,fid)
-        if len(data)>20*1024*1024:raise ValueError("Reviewed workbook exceeds 20 MiB budget")
+        if len(data)>100*1024*1024:raise ValueError("Reviewed workbook exceeds 100 MiB budget")
         if f["sha256"]!=sha256 or Path(f["relative_path"]).suffix.lower()!=".xlsx" or f["ingestion_status"] in ("failed","protected"):raise ValueError("Reviewed source must match registered workbook hash")
         with checked_zip(data):pass
-        # Bound worksheet dimensions before loading formula and cached workbooks.
-        scan=openpyxl.load_workbook(io.BytesIO(data),read_only=True,data_only=True,keep_links=False)
-        try:
-            if len(scan.worksheets)>200 or any(s.max_row is None or s.max_column is None for s in scan) or sum(s.max_row*s.max_column for s in scan)>2_000_000:raise ValueError("Workbook dimension budget exceeded")
-        finally:scan.close()
         w=openpyxl.load_workbook(io.BytesIO(data),data_only=False,keep_links=False)
         c=openpyxl.load_workbook(io.BytesIO(data),data_only=True,keep_links=False)
         try:
-            if sum(s.max_row*s.max_column for s in w)>2_000_000 or sum(s.max_row*s.max_column for s in c)>2_000_000:raise ValueError("Workbook cell budget exceeded")
+            if len(w.worksheets)>200 or sum(len(s._cells) for s in w)>2_000_000 or sum(len(s._cells) for s in c)>2_000_000:raise ValueError("Workbook cell budget exceeded")
             previous=[r for r in db.analytical.list_rows(run,"cost_rows") if r["file_id"]==fid]
             by_id={r["record_id"]:r for r in previous}
             locations={}

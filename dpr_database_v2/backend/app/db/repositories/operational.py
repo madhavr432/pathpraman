@@ -17,12 +17,13 @@ class OperationalRepository:
     def list_runs(self): return self.rows('SELECT * FROM runs ORDER BY created_at DESC,run_id')
     def run_root(self,run_id):
         self.get_run(run_id); return self.root/'runs'/run_id
-    def create_run(self,project_name,package_mode='Unknown'):
+    def create_run(self,project_name,package_mode='Unknown',revision_label='R1',parent_run_id=None):
         if not isinstance(project_name,str) or not project_name.strip(): raise ValueError('project name required')
         if package_mode not in ('HAM','EPC','Unknown'): raise ValueError('invalid mode')
+        if parent_run_id: self.get_run(parent_run_id)
         r=uid(); t=now()
         for sub in ('uploads','extracted','evidence','exports'): (self.root/'runs'/r/sub).mkdir(parents=True,exist_ok=True)
-        with self.lock,self.conn: self.insert('runs',dict(run_id=r,project_name=project_name,package_mode=package_mode,status='queued',created_at=t,updated_at=t))
+        with self.lock,self.conn: self.insert('runs',dict(run_id=r,project_name=project_name,package_mode=package_mode,revision_label=revision_label or 'R1',parent_run_id=parent_run_id,status='queued',created_at=t,updated_at=t))
         return r
     def file(self,run_id,file_id): return self.one('SELECT * FROM files WHERE run_id=? AND file_id=?',(run_id,file_id))
     def register_uploaded_files(self,run_id,files):
@@ -117,16 +118,21 @@ class OperationalRepository:
             fields=f.model_dump(); fid=sid('FIND',fields,[s.model_dump() for s in sorted(ss,key=lambda s:s.source_label)])
             if not self.rows('SELECT finding_id FROM findings WHERE finding_id=?',(fid,)):
                 self.insert('findings',dict(finding_id=fid,review_status='pending',created_at=now(),**fields))
-                for s in ss:
-                    data=s.model_dump(exclude={'bbox'}); self.insert('finding_sources',dict(source_id=sid('SRC',fid,s.source_label),run_id=r,finding_id=fid,bbox_json=js(s.bbox) if s.bbox else None,**data))
+                for idx,s in enumerate(ss):
+                    data=s.model_dump(exclude={'bbox'})
+                    if data.get('source_role') is None:
+                        data['source_role']='supporting_rule' if s.source_label=='supporting_rule' else 'source_a' if idx==0 else 'source_b'
+                    if not data.get('sort_order'):
+                        data['sort_order']=idx
+                    self.insert('finding_sources',dict(source_id=sid('SRC',fid,s.source_label),run_id=r,finding_id=fid,bbox_json=js(s.bbox) if s.bbox else None,**data))
         return fid
     def list_findings(self,run_id,severity=None,domain=None,status=None,tier=None,review_status=None):
         with self.lock:
             self.get_run(run_id); sql='SELECT * FROM findings WHERE run_id=?'; args=[run_id]
             for k,v in [('severity',severity),('domain',domain),('status',status),('tier',tier),('review_status',review_status)]:
                 if v is not None: sql+=' AND '+k+'=?'; args.append(v)
-            rows=self.rows(sql+" ORDER BY CASE severity WHEN 'critical' THEN 1 WHEN 'major' THEN 2 WHEN 'moderate' THEN 3 WHEN 'minor' THEN 4 ELSE 5 END,finding_id",args)
-            sources=self.rows('SELECT s.*,f.relative_path AS file FROM finding_sources s JOIN files f ON f.run_id=s.run_id AND f.file_id=s.file_id WHERE s.run_id=? ORDER BY s.source_label',(run_id,)); groups={}
+            rows=self.rows(sql+" ORDER BY CASE severity WHEN 'critical' THEN 1 WHEN 'major' THEN 2 WHEN 'minor' THEN 3 ELSE 4 END,finding_id",args)
+            sources=self.rows('SELECT s.*,f.relative_path AS file FROM finding_sources s JOIN files f ON f.run_id=s.run_id AND f.file_id=s.file_id WHERE s.run_id=? ORDER BY s.sort_order,s.source_label',(run_id,)); groups={}
             for s in sources:
                 crop=s['evidence_relative_path']
                 if crop:
@@ -157,8 +163,8 @@ class OperationalRepository:
                 self.one('SELECT * FROM findings WHERE run_id=? AND finding_id=?',(run_id,result_finding_id))
             elif result_finding_id: raise ValueError('unexpected result ID')
             self.conn.execute('UPDATE revalidation_queue SET status=?,result_finding_id=?,note=?,updated_at=? WHERE run_id=? AND decision_id=?',(status,result_finding_id,note,now(),run_id,decision_id))
-    def add_judgement_item(self,run_id,item_id,title,source_ref=None):
-        with self.lock,self.conn: self.conn.execute('INSERT INTO judgement_items VALUES (?,?,?,?) ON CONFLICT(run_id,item_id) DO NOTHING',(run_id,item_id,title,source_ref))
+    def add_judgement_item(self,run_id,item_id,title,source_ref=None,category='general'):
+        with self.lock,self.conn: self.conn.execute('INSERT INTO judgement_items(run_id,item_id,category,title,source_ref) VALUES (?,?,?,?,?) ON CONFLICT(run_id,item_id) DO NOTHING',(run_id,item_id,category or 'general',title,source_ref))
     def review_judgement(self,run_id,item_id,reviewer,decision,note=None):
         if not reviewer.strip(): raise ValueError('reviewer required')
         with self.lock,self.conn: self.insert('judgement_events',dict(event_id=uid(),run_id=run_id,item_id=item_id,decision=decision,reviewer=reviewer,note=note,created_at=now()))
@@ -173,7 +179,7 @@ class OperationalRepository:
             self.conn.execute('INSERT INTO revision_links VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',(run_id,finding_id,prior_run_id,prior_finding_id,reviewer,note,now()))
     def get_run_summary(self,run_id):
         with self.lock:
-            run=self.get_run(run_id); fs=self.list_files(run_id); cs=self.list_completeness(run_id); counts={s:0 for s in ('critical','major','moderate','minor','advisory')}
+            run=self.get_run(run_id); fs=self.list_files(run_id); cs=self.list_completeness(run_id); counts={s:0 for s in ('critical','major','minor','advisory')}
             for row in self.rows('SELECT severity,COUNT(*) AS n FROM findings WHERE run_id=? GROUP BY severity',(run_id,)): counts[row['severity']]=row['n']
             return dict(run=run,file_count=len(fs),missing_blank_count=sum(c['effective_status'] in ('missing','blank') for c in cs),findings_by_severity=counts,pipeline_events=self.rows('SELECT * FROM pipeline_events WHERE run_id=? ORDER BY created_at,rowid',(run_id,)))
     def export_findings_json(self,run_id):

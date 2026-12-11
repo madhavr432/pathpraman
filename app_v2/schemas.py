@@ -14,6 +14,8 @@ class BoundedModel(BaseModel):
 class CreateRunRequest(BoundedModel):
     project_name: str = Field(..., min_length=1, max_length=256)
     package_mode: Literal["HAM", "EPC", "Unknown"] = "Unknown"
+    revision_label: str = Field(default="R1", min_length=1, max_length=32)
+    parent_run_id: str | None = Field(default=None, max_length=128)
 
 
 class UpdateStageRequest(BoundedModel):
@@ -117,10 +119,11 @@ class JudgementItemCreateRequest(BoundedModel):
     item_id: str = Field(..., min_length=1, max_length=128)
     title: str = Field(..., min_length=1, max_length=512)
     source_ref: str | None = Field(default=None, max_length=512)
+    category: str = Field(default="general", min_length=1, max_length=128)
 
 
 class JudgementDecisionRequest(BoundedModel):
-    decision: Literal["pending", "reviewed", "needs_info", "not_applicable"]
+    decision: Literal["pending", "reviewed", "needs_info", "clarification_required", "not_applicable"]
     note: str | None = Field(default=None, max_length=2000)
 
 

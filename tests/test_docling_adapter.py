@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import pymupdf
+from pdf_fixture import make_synthetic_pdf
 
 from app_v2.db import DPRDatabase
 from app_v2.docling_adapter import LocalDoclingTableAdapter
@@ -14,12 +14,7 @@ from app_v2.resource_monitor import ResourceMonitor
 
 
 def _make_pdf() -> bytes:
-    doc = pymupdf.open()
-    page = doc.new_page(width=400, height=300)
-    page.insert_text((30, 50), "Synthetic Visual Table")
-    data = doc.tobytes()
-    doc.close()
-    return data
+    return make_synthetic_pdf(["Synthetic Visual Table"], width=400, height=300)
 
 
 class _SyntheticConverter:

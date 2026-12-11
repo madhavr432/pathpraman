@@ -4,10 +4,11 @@ from pathlib import Path
 from .common import now,uid,js
 from .engineering_validation import PARAMETERS,CONTEXT,dec
 from .local_ingestion import verified_bytes
+from .pdf_io import read_pdf_info
 
 def validate_logic(cfg,units,*,stored=False):
     if not isinstance(cfg,dict):raise ValueError("Numeric rule object required")
-    allowed={"table","parameter","operator","minimum","maximum","context","standard_file_id","standard_locator"}
+    allowed={"table","parameter","operator","minimum","maximum","context","standard_file_id","standard_locator","rule_source_type"}
     if stored:allowed.add("_review")
     if set(cfg)-allowed:raise ValueError("Unknown or reserved rule fields")
     table=cfg.get("table");param=cfg.get("parameter");op=cfg.get("operator")
@@ -23,7 +24,10 @@ def validate_logic(cfg,units,*,stored=False):
         if k=="design_speed_kmph":
             if type(v) not in (int,float) or not math.isfinite(v) or not 0<v<=1000:raise ValueError("Invalid speed context")
         elif not isinstance(v,str) or not v.strip() or len(v)>128 or (k=="chainage_basis" and v not in ("Design","Existing","Reverse")):raise ValueError("Invalid applicability context")
-    if not all(isinstance(cfg.get(k),str) and cfg[k].strip() and len(cfg[k])<=512 for k in ("standard_file_id","standard_locator")):raise ValueError("Registered standard source and locator required")
+    if cfg.get("rule_source_type")=="curated_registry":
+        if not isinstance(cfg.get("standard_locator"),str) or not cfg["standard_locator"].strip():raise ValueError("Standard locator required for curated rule")
+    elif not all(isinstance(cfg.get(k),str) and cfg[k].strip() and len(cfg[k])<=512 for k in ("standard_file_id","standard_locator")):
+        raise ValueError("Registered standard source and locator required")
     return table,param,op,lo,hi,context
 
 def register_rule(db,run,body,principal):
@@ -35,14 +39,17 @@ def register_rule(db,run,body,principal):
         if body["verification_status"]=="verified":
             if not all(body.get(k) for k in ("edition_year","clause_ref","authoritative_source","units","approval_note")):raise ValueError("Verified rule requires edition, clause, authoritative reference, units and approval note")
             validate_logic(cfg,body["units"])
-            f,data=verified_bytes(db,run,cfg["standard_file_id"])
-            if f["ingestion_status"]!="processed" or Path(f["relative_path"]).suffix.lower()!=".pdf":raise ValueError("Processed registered standard PDF required")
-            import pymupdf
-            m=re.match(r"^page ([1-9][0-9]{0,5})(?:\b|$)",cfg["standard_locator"],re.I)
-            if not m:raise ValueError("Standard locator must start with page number")
-            with pymupdf.open(stream=data,filetype="pdf") as pdf:
-                if pdf.needs_pass or len(pdf)>1500 or int(m.group(1))>len(pdf):raise ValueError("Standard page unavailable or out of range")
-            cfg["_review"]=dict(approved_by=principal,approved_at=now(),approval_note=body["approval_note"],standard_sha256=f["sha256"],page=int(m.group(1)))
+            if cfg.get("rule_source_type")=="curated_registry" and not cfg.get("standard_file_id"):
+                cfg["_review"]=dict(approved_by=principal,approved_at=now(),approval_note=body["approval_note"],source_mode="curated_registry")
+            else:
+                f,data=verified_bytes(db,run,cfg["standard_file_id"])
+                if f["ingestion_status"]!="processed" or Path(f["relative_path"]).suffix.lower()!=".pdf":raise ValueError("Processed registered standard PDF required")
+                m=re.match(r"^page ([1-9][0-9]{0,5})(?:\b|$)",cfg["standard_locator"],re.I)
+                if not m:raise ValueError("Standard locator must start with page number")
+                try: total_pages,_,_=read_pdf_info(data,extract_text=False)
+                except PermissionError as exc: raise ValueError("Standard PDF is password protected") from exc
+                if total_pages>1500 or int(m.group(1))>total_pages:raise ValueError("Standard page unavailable or out of range")
+                cfg["_review"]=dict(approved_by=principal,approved_at=now(),approval_note=body["approval_note"],standard_sha256=f["sha256"],page=int(m.group(1)))
         fields=dict(run_id=run,requirement_id=body["requirement_id"],standard_title=body["standard_title"],edition_year=body["edition_year"],clause_ref=body["clause_ref"],rule_logic_json=js(cfg),units=body["units"],verification_status=body["verification_status"],applicability=body["applicability"],authoritative_source=body["authoritative_source"],exception_source=body["exception_source"])
         with db.op.conn:
             db.op.insert("requirements",fields)

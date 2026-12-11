@@ -2,11 +2,13 @@ from typing import Literal, Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 RunStatus=Literal['queued','processing','completed','completed_with_warnings','failed']
 IngestionStatus=Literal['queued','processing','processed','uncertain','failed','protected']
-Severity=Literal['critical','major','moderate','minor','advisory']
+Severity=Literal['critical','major','minor','advisory']
 Tier=Literal['tier_1','tier_2','tier_3']
 ReviewStatus=Literal['pending','confirmed','dismissed','edited','needs_info']
 Decision=Literal['confirm','dismiss','edit_digit','needs_info']
 FindingStatus=Literal['potential_discrepancy','confirmed_document_difference','needs_review','extraction_uncertain','evidence_pending','not_evaluated','no_issue_detected','pass','fail','exception']
+ExtractionStatus=Literal['verified','ocr_verified','uncertain','failed']
+SourceRole=Literal['source_a','source_b','supporting_rule']
 class StrictModel(BaseModel):
     model_config=ConfigDict(extra='forbid',allow_inf_nan=False)
 class UploadedFile(StrictModel):
@@ -25,6 +27,8 @@ class UploadedFile(StrictModel):
 class Source(StrictModel):
     file_id:str
     source_label:str=Field(min_length=1)
+    source_role:SourceRole|None=None
+    sort_order:int=Field(default=0,ge=0)
     page_number:int|None=Field(default=None,ge=1)
     sheet_name:str|None=None
     cell_ref:str|None=None
@@ -55,6 +59,7 @@ class Finding(StrictModel):
     rule_or_method:str=Field(min_length=1)
     suggested_action:str|None=None
     applicability_assumptions:str|None=None
+    extraction_status:ExtractionStatus='verified'
 class OfficerDecision(StrictModel):
     decision:Decision
     decided_by:str=Field(min_length=1)
@@ -86,4 +91,5 @@ class FindingResponse(StrictModel):
     rule_or_method:str
     suggested_action:str|None=None
     applicability_assumptions:str|None=None
+    extraction_status:ExtractionStatus='verified'
     created_at:str

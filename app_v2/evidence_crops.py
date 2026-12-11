@@ -8,8 +8,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-import pymupdf
-
+from app_v2.pdf_utils import PageRect, get_pdf_page_rect, render_pdf_page_or_crop
 from dpr_database_v2.backend.app.db.common import path_in
 from dpr_database_v2.backend.app.db.local_ingestion import ProtectedFile, verified_bytes
 from dpr_database_v2.backend.app.db.models import Source
@@ -25,7 +24,7 @@ _BBOX_EPS = 1e-3
 
 def _validate_bbox(
     raw_bbox: list[float] | tuple[float, ...],
-    page_rect: pymupdf.Rect,
+    page_rect: PageRect,
     coord_space: str,
 ) -> list[float]:
     if coord_space not in VALID_COORD_SPACES:
@@ -81,7 +80,7 @@ def _validate_bbox(
     return [round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)]
 
 
-def _bounded_scale(clip: pymupdf.Rect, requested_scale: float) -> float:
+def _bounded_scale(clip_width: float, clip_height: float, requested_scale: float) -> float:
     if (
         isinstance(requested_scale, bool)
         or not isinstance(requested_scale, (int, float))
@@ -89,8 +88,8 @@ def _bounded_scale(clip: pymupdf.Rect, requested_scale: float) -> float:
         or not (MIN_CROP_SCALE <= requested_scale <= MAX_CROP_SCALE)
     ):
         raise ValueError("scale must be between 0.5 and 3.0")
-    w = max(1.0, float(clip.width))
-    h = max(1.0, float(clip.height))
+    w = max(1.0, float(clip_width))
+    h = max(1.0, float(clip_height))
     side_cap = min(MAX_CROP_SIDE_PX / w, MAX_CROP_SIDE_PX / h)
     area_cap = math.sqrt(MAX_CROP_PIXELS / (w * h))
     return min(float(requested_scale), side_cap * 0.999, area_cap * 0.999)
@@ -125,32 +124,27 @@ class EvidenceCropper:
             if Path(f["relative_path"]).suffix.lower() != ".pdf":
                 raise ValueError("Evidence cropping supports registered PDF files only")
 
-            with pymupdf.open(stream=data, filetype="pdf") as doc:
-                if doc.needs_pass:
-                    raise ProtectedFile("Password protected PDF")
-                if f["page_count"] is not None and f["page_count"] != len(doc):
-                    raise ValueError("Page count mismatch")
-                if page > len(doc):
-                    raise ValueError("Requested page exceeds PDF page count")
+            try:
+                total_pages, page_rect = get_pdf_page_rect(data, page)
+            except PermissionError as exc:
+                raise ProtectedFile("Password protected PDF") from exc
+            if f["page_count"] is not None and f["page_count"] != total_pages:
+                raise ValueError("Page count mismatch")
+            if not math.isfinite(page_rect.width) or not math.isfinite(page_rect.height):
+                raise ValueError("Invalid PDF page geometry")
 
-                pdf_page = doc[page - 1]
-                page_rect = pdf_page.rect
-                if not math.isfinite(page_rect.width) or not math.isfinite(page_rect.height):
-                    raise ValueError("Invalid PDF page geometry")
-
-                pdf_bbox = _validate_bbox(bbox, page_rect, coord_space)
-                clip = pymupdf.Rect(*pdf_bbox)
-                eff_scale = _bounded_scale(clip, scale)
-                pix = pdf_page.get_pixmap(
-                    matrix=pymupdf.Matrix(eff_scale, eff_scale),
-                    clip=clip,
-                    colorspace=pymupdf.csRGB,
-                    alpha=False,
-                )
-                if pix.width < 1 or pix.height < 1:
-                    raise ValueError("Rendered crop has empty dimensions")
-                if max(pix.width,pix.height)>MAX_CROP_SIDE_PX or pix.width*pix.height>MAX_CROP_PIXELS:raise ValueError("Crop exceeds pixel budget")
-                png_bytes = pix.tobytes("png")
+            pdf_bbox = _validate_bbox(bbox, page_rect, coord_space)
+            clip_w = pdf_bbox[2] - pdf_bbox[0]
+            clip_h = pdf_bbox[3] - pdf_bbox[1]
+            eff_scale = _bounded_scale(clip_w, clip_h, scale)
+            pil_img, png_bytes = render_pdf_page_or_crop(
+                data, page, scale=eff_scale, clip_bbox=pdf_bbox
+            )
+            width_px, height_px = pil_img.size
+            if width_px < 1 or height_px < 1:
+                raise ValueError("Rendered crop has empty dimensions")
+            if max(width_px, height_px) > MAX_CROP_SIDE_PX or width_px * height_px > MAX_CROP_PIXELS:
+                raise ValueError("Crop exceeds pixel budget")
 
             png_sha256 = hashlib.sha256(png_bytes).hexdigest()
             bbox_tag = hashlib.sha256(
@@ -207,8 +201,8 @@ class EvidenceCropper:
                 "bbox_pdf_points": pdf_bbox,
                 "coord_space": coord_space,
                 "effective_scale": round(eff_scale, 4),
-                "width_px": pix.width,
-                "height_px": pix.height,
+                "width_px": width_px,
+                "height_px": height_px,
                 "evidence_relative_path": rel_path,
                 "png_sha256": png_sha256,
                 "source_patch": source_obj.model_dump(),

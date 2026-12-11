@@ -7,11 +7,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import pymupdf
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
+from pdf_fixture import make_synthetic_pdf
+from app_v2.pdf_utils import read_pdf_info
 
-from app_v2.intake import MAX_UPLOAD_BYTES
+from app_v2.intake import MAX_UPLOAD_BYTES, store_uploaded_file
 from app_v2.main import create_app
 from app_v2.provision_tokens import provision_token
 
@@ -34,6 +35,7 @@ class AppV2IngestionExportTests(unittest.TestCase):
                 data_dir=tmp_path / "data_v2",
                 engine=engine,
                 auth_file=auth_file,
+                max_upload_bytes=16384,
             )
             with TestClient(app, base_url="http://127.0.0.1") as client:
                 run_id = client.post(
@@ -102,7 +104,7 @@ class AppV2IngestionExportTests(unittest.TestCase):
                     ).status_code,
                     400,
                 )
-                oversize = b"0" * (MAX_UPLOAD_BYTES + 1)
+                oversize = b"0" * (16384 + 1)
                 self.assertEqual(
                     client.post(
                         f"/api/runs/{run_id}/uploads",
@@ -207,20 +209,16 @@ class AppV2IngestionExportTests(unittest.TestCase):
                 self.assertEqual(pdf_resp.headers["content-type"], "application/pdf")
                 self.assertTrue(pdf_resp.content.startswith(b"%PDF-"))
 
-                with pymupdf.open(stream=pdf_resp.content, filetype="pdf") as pdf_doc:
-                    self.assertGreaterEqual(len(pdf_doc), 1)
-                    full_text = "\n".join(page.get_text() for page in pdf_doc)
-                    self.assertIn("NO ENGINEERING APPROVAL", full_text)
-                    self.assertIn(f"Page 1 of {len(pdf_doc)}", full_text)
-                    self.assertIn("BOQ!D2", full_text)
-                    self.assertIn("Cached spreadsheet error", full_text)
+                total_pages, _, page_texts = read_pdf_info(pdf_resp.content, extract_text=True)
+                self.assertGreaterEqual(total_pages, 1)
+                full_text = "\n".join(page_texts)
+                self.assertIn("NO ENGINEERING APPROVAL", full_text)
+                self.assertIn(f"Page 1 of {total_pages}", full_text)
+                self.assertIn("BOQ!D2", full_text)
+                self.assertIn("Cached spreadsheet error", full_text)
 
                 # Also verify synthetic PDF upload + extraction end-to-end.
-                pdf_doc_in = pymupdf.open()
-                page = pdf_doc_in.new_page()
-                page.insert_text((72, 72), "1 10+000 10+500 500 TCS-1A")
-                pdf_in_bytes = pdf_doc_in.tobytes()
-                pdf_doc_in.close()
+                pdf_in_bytes = make_synthetic_pdf(["1 10+000 10+500 500 TCS-1A"])
 
                 up_pdf = client.post(
                     f"/api/runs/{run_id}/uploads",

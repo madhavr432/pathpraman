@@ -46,7 +46,7 @@ class MasterPipeline:
         manifest={f["file_id"]:f for f in db.list_files(run)}
         selected=list(manifest) if file_ids is None else list(file_ids)
         if not selected or len(selected)>100 or len(set(selected))!=len(selected) or any(f not in manifest for f in selected):raise ValueError("Select 1 to 100 distinct registered files")
-        if sum(manifest[f]["size_bytes"] for f in selected)>500*1024*1024:raise ValueError("Selected files exceed 500 MiB pipeline budget")
+        if sum(manifest[f]["size_bytes"] for f in selected)>1024*1024*1024:raise ValueError("Selected files exceed 1 GiB pipeline budget")
         if len(pairs)>30 or len(targets)>50:raise ValueError("Too many comparison or rule targets")
         for a,b in pairs:
             if a==b or a not in selected or b not in selected:raise ValueError("Schedule pair must contain distinct selected files")

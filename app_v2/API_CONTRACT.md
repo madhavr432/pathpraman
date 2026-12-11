@@ -10,7 +10,7 @@ Local loopback-only FastAPI contract backed by `dpr_database_v2` (`DPRDatabase`,
 ## 2. Document Intake, Extraction & Findings Flow (Writer Scope: `admin`, `ingestion`, `service`)
 1. `POST /api/runs` (requires wildcard `*` scope) → create run (`HAM | EPC | Unknown`).
 2. `POST /api/runs/{run_id}/uploads` (`multipart/form-data`, field `file`):
-   - Supported extensions: `.pdf`, `.xlsx`, `.pptx`, `.kmz`, `.kml` (max 10 MiB per file).
+   - Supported extensions: `.pdf`, `.xlsx`, `.pptx`, `.kmz`, `.kml`, `.tif`, `.tiff`, `.zip` (max `512 MiB` per upload; `.zip` packages expand safely up to `1 GiB` / 1,000 entries for supported inner DPR files and return `is_archive`, `archive_name`, and `extracted_files`).
    - Rejects directory traversal, empty files, and unsupported extensions (`400`); rejects oversize (`413`).
    - Stores under `runs/<run_id>/uploads/<uuid>_<safe_stem><ext>` (never overwrites) and hashes bytes server-side (`sha256`).
    - Returns `{run_id, file_id, original_name, relative_path, extension, size_bytes, sha256, ingestion_status}`.
@@ -26,23 +26,27 @@ Local loopback-only FastAPI contract backed by `dpr_database_v2` (`DPRDatabase`,
    - Runs `FindingsGenerator(db).generate(...)` to convert persisted `difference` comparisons into pending `tier_1` findings linked to verified source locators.
    - Returns `{created, finding_ids, reused, skipped, remaining, review_required: true, approval_status: "pending_officer_review"}`.
 
-## 3. Review & Export Flow
-- `GET /api/runs/{run_id}/findings` / `GET /api/runs/{run_id}/visual-queue` (Read scope)
+## 3. Review, Checklists, Rulebook & Export Flow
+- `GET /api/rulebook` (Read scope → offline-only standards catalog & `not_evaluated_label`)
+- `GET /api/runs/{run_id}/findings` (4 severities only: `critical`, `major`, `minor`, `advisory`) / `GET /api/runs/{run_id}/visual-queue` (Read scope)
 - `PATCH /api/findings/{finding_id}/decision` (`admin` / `reviewer`)
 - `GET /api/runs/{run_id}/findings/{finding_id}/crop` (Read scope)
-- `GET /api/runs/{run_id}/export` (Read scope → JSON payload from `export_findings_json`)
+- `PATCH /api/runs/{run_id}/completeness/{item_id}/decision` (alias `PATCH /api/runs/{run_id}/completeness/{item_id}`, `admin` / `reviewer`)
+- `GET /api/runs/{run_id}/judgement` (alias `GET /api/runs/{run_id}/judgement-checklist`, Read scope)
+- `PATCH /api/runs/{run_id}/judgement/{item_id}/decision` (alias `PATCH /api/runs/{run_id}/judgement-checklist/{item_id}`, `admin` / `reviewer`)
+- `GET /api/runs/{run_id}/export` (alias `GET /api/runs/{run_id}/export/json`, Read scope → JSON payload from `export_findings_json`)
 - `GET /api/runs/{run_id}/export/pdf` (Read scope → `application/pdf` rendered locally via ReportLab with `"Page X of Y"`, source locators, and `"NO ENGINEERING APPROVAL"` disclaimer)
 - `POST /api/runs/{run_id}/semantic/index` (Writer scope) & `POST /api/runs/{run_id}/semantic/search` (Read scope)
 
 ## 4. Master processing (CG-011)
-- POST /api/runs/{run_id}/pipeline/start (writer scope): execute the selected registered files in a bounded local pipeline. Empty body uses defaults. Optional file_ids, ocr, semantic, max_ocr_pages, max_passages, max_findings, schedule_pairs and rule_targets. See MASTER_PIPELINE.md.
+- POST /api/runs/{run_id}/pipeline/start (writer scope): execute the selected registered files in a bounded local pipeline (1–100 files, `1 GiB` total pipeline budget). Empty body uses defaults. Optional file_ids, ocr, semantic, max_ocr_pages, max_passages, max_findings, schedule_pairs and rule_targets. See MASTER_PIPELINE.md.
 - GET /api/runs/{run_id}/pipeline/status (read scope): durable stage journal, file progress, counts, warnings and review status. Check body status rather than assuming HTTP 200 means completion. Single-process synchronous execution; no simultaneous master jobs, no automatic resume. Export using existing JSON/PDF routes.
 
 ## 5. GIS area and volume checks
 Master pipeline gis_checks now also accepts land_coverage (two verified Polygon records; tolerance in m2) and earthwork (verified corridor Polygon and two reviewed registered GeoTIFF files; tolerance in m3, design_file_id required). See docs/GIS_AREA_VOLUME.md. No schema migration or automatic legal/engineering approval.
 
 ## 6. GeoTIFF intake and raster review
-Upload .tif/.tiff using existing multipart route (10 MiB cap). The file starts queued; GET /api/runs/{run_id}/files/{file_id}/raster-inspection checks hash and bounded physical raster metadata. POST /api/runs/{run_id}/files/{file_id}/raster-review requires admin or reviewer, run scope, source hash and CRS confirmation, explicit alignment and datum context and supporting source locator. Only this route can set processed via public raster API; generic file registration must be queued without metadata. No automated survey or engineering approval. See docs/RASTER_REVIEW.md.
+Upload .tif/.tiff (directly or inside a .zip package) using existing multipart route (512 MiB upload cap; 1 GiB safe ZIP expansion budget). The file starts queued; GET /api/runs/{run_id}/files/{file_id}/raster-inspection checks hash and bounded physical raster metadata. POST /api/runs/{run_id}/files/{file_id}/raster-review requires admin or reviewer, run scope, source hash and CRS confirmation, explicit alignment and datum context and supporting source locator. Only this route can set processed via public raster API; generic file registration must be queued without metadata. No automated survey or engineering approval. See docs/RASTER_REVIEW.md.
 
 ## 7. Integrated background jobs and visual evidence (CG-016)
 POST /api/runs/{run_id}/jobs/pipeline returns 202 with a persisted job_id; GET /api/runs/{run_id}/jobs/{job_id} returns its status. The original synchronous pipeline remains available. Poll pipeline/status for detailed stage progress once started. Jobs are bounded, single-worker, with interrupted-run detection; retry explicitly, no automatic resume. Do not mix synchronous processing and queued processing concurrently. Job results retain pipeline failed/partial status and retry_required. GET /api/docling/status, POST /api/runs/{run_id}/visual-tables and POST /api/runs/{run_id}/files/{file_id}/evidence-crop expose offline extraction and bounded source-linked crop functions. Optional visual_tables in pipeline requests selects explicit PDF page ranges (20 pages total). Missing model artifacts are deferred and reported. See docs/INTEGRATED_BACKEND.md.

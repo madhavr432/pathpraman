@@ -7,9 +7,10 @@ import hashlib,io,json,math,os,re,zipfile
 from pathlib import Path
 from .common import path_in,safe_relative,js
 from .engineering_validation import EngineeringValidation
+from .pdf_io import read_pdf_info
 
-MAX_FILE=100*1024*1024
-MAX_EXPANDED=300*1024*1024
+MAX_FILE=512*1024*1024
+MAX_EXPANDED=1024*1024*1024
 MAX_TEXT=20*1024*1024
 PAT=re.compile(r"(?m)^\s*(\d+)\s+(\d{1,5}\+\d{3})\s+(\d{1,5}\+\d{3})\s+(\d+)\s+(TCS\s*-\s*\d+[A-Z]?)\b")
 class ProtectedFile(ValueError): pass
@@ -60,23 +61,20 @@ class LocalIngestion:
                 if ext not in (".pdf",".xlsx",".pptx",".kmz",".kml"): raise ValueError("Unsupported file format")
                 docs=[]; rows={}; warnings=[]; totals={}
                 if ext==".pdf":
-                    import pymupdf
-                    with pymupdf.open(stream=data,filetype="pdf") as doc:
-                        if doc.needs_pass: raise ProtectedFile("Password protected PDF")
-                        if len(doc)>1500: raise ValueError("Page limit")
-                        if f["page_count"] is not None and f["page_count"]!=len(doc): raise ValueError("Page count mismatch")
-                        missing=0; text_size=0; candidates=[]
-                        for i,page in enumerate(doc,1):
-                            text=page.get_text(); text_size+=len(text.encode("utf-8"))
-                            if text_size>MAX_TEXT: raise ValueError("Extracted text limit")
-                            if not text.strip(): missing+=1
-                            docs.append({"locator":f"page {i}","text":text,"status":"uncertain" if not text.strip() else "unverified"})
-                            for match in PAT.finditer(text):
-                                n,a,b,length,code=match.groups()
-                                if metres(b)<metres(a): continue
-                                candidates.append(dict(file_id=file_id,schedule_name="TCS",row_key=n,chainage_start=metres(a),chainage_end=metres(b),length_m=int(length),item_code=code,source_locator=f"page {i}, row {n}",raw={"station_equations":None,"extraction_pattern":"TCS text row","chainage_start":a,"chainage_end":b},units={"chainage_start":"m","chainage_end":"m","length_m":"m"},chainage_basis="Unknown",alignment_id=None,revision=None,extraction_status="unverified"))
-                        rows["schedule_rows"]=candidates; totals.update(pages=len(doc),empty_text_pages=missing,schedule_candidates=len(candidates))
-                        warnings.append("Native text only; visual tables/OCR and alignment context require review")
+                    try: total_pages,_,texts=read_pdf_info(data,extract_text=True,max_text_bytes=MAX_TEXT)
+                    except PermissionError as exc: raise ProtectedFile("Password protected PDF") from exc
+                    if total_pages>1500: raise ValueError("Page limit")
+                    if f["page_count"] is not None and f["page_count"]!=total_pages: raise ValueError("Page count mismatch")
+                    missing=0; candidates=[]
+                    for i,text in enumerate(texts,1):
+                        if not text.strip(): missing+=1
+                        docs.append({"locator":f"page {i}","text":text,"status":"uncertain" if not text.strip() else "unverified"})
+                        for match in PAT.finditer(text):
+                            n,a,b,length,code=match.groups()
+                            if metres(b)<metres(a): continue
+                            candidates.append(dict(file_id=file_id,schedule_name="TCS",row_key=n,chainage_start=metres(a),chainage_end=metres(b),length_m=int(length),item_code=code,source_locator=f"page {i}, row {n}",raw={"station_equations":None,"extraction_pattern":"TCS text row","chainage_start":a,"chainage_end":b},units={"chainage_start":"m","chainage_end":"m","length_m":"m"},chainage_basis="Unknown",alignment_id=None,revision=None,extraction_status="unverified"))
+                    rows["schedule_rows"]=candidates; totals.update(pages=total_pages,empty_text_pages=missing,schedule_candidates=len(candidates))
+                    warnings.append("Native text only; visual tables/OCR and alignment context require review")
                 elif ext==".xlsx":
                     import openpyxl
                     from .boq_extract import candidates
@@ -84,7 +82,7 @@ class LocalIngestion:
                     w=openpyxl.load_workbook(io.BytesIO(data),data_only=False,keep_links=False)
                     c=openpyxl.load_workbook(io.BytesIO(data),data_only=True,keep_links=False)
                     try:
-                        if len(c.worksheets)>200 or sum(s.max_row*s.max_column for s in c)>2_000_000: raise ValueError("Workbook cell budget")
+                        if len(c.worksheets)>200 or sum(len(s._cells) for s in c)>2_000_000: raise ValueError("Workbook cell budget")
                         if f["sheet_count"] is not None and f["sheet_count"]!=len(c.worksheets): raise ValueError("Sheet count mismatch")
                         cand=list(candidates(w,c,max_rows=50000))
                         # Unknown units make these unsuitable for normalized numerical rows.

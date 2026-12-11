@@ -1,7 +1,7 @@
 """Authenticated end-to-end synthetic visual/queued pipeline integration."""
 import tempfile, unittest, time
 from pathlib import Path
-import pymupdf
+from pdf_fixture import make_synthetic_pdf
 from fastapi.testclient import TestClient
 from app_v2.main import create_app
 from app_v2.provision_tokens import provision_token
@@ -22,7 +22,7 @@ class IntegratedVisualJobsTests(unittest.TestCase):
                 return LocalDoclingTableAdapter(db,artifacts_path=root/"missing-models",converter_factory=SyntheticConverter if available else None)
             app=create_app(data_dir=root/"runtime",auth_file=auth,docling_factory=factory)
             with TestClient(app,base_url="http://127.0.0.1") as c:
-                doc=pymupdf.open();page=doc.new_page(width=400,height=300);page.insert_text((30,50),"Synthetic table");data=doc.tobytes();doc.close()
+                data = make_synthetic_pdf(["Synthetic table"], width=400, height=300)
                 run=c.post("/api/runs",headers=h,json={"project_name":"Synthetic integration"}).json()["run_id"]
                 other=c.post("/api/runs",headers=h,json={"project_name":"Synthetic isolation"}).json()["run_id"]
                 prefix=f"/api/runs/{run}"

@@ -1,3 +1,0 @@
--r requirements-vector.txt
-lancedb==0.42.1
-pyarrow==26.0.1

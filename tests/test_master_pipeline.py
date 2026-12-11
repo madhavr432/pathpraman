@@ -1,7 +1,7 @@
 """Synthetic API orchestration tests, no external services."""
 import io,json,tempfile,unittest
 from pathlib import Path
-import pymupdf
+from pdf_fixture import make_synthetic_pdf
 from openpyxl import Workbook
 from fastapi.testclient import TestClient
 from app_v2.main import create_app
@@ -30,7 +30,7 @@ class MasterPipelineTests(unittest.TestCase):
                 def upload(name,data):
                     r=c.post(p+"/uploads",headers=h,files={"file":(name,data,"application/octet-stream")});self.assertEqual(r.status_code,201,r.text);return r.json()["file_id"]
                 x=upload("cost.xlsx",b.getvalue())
-                doc=pymupdf.open();page=doc.new_page();page.insert_text((50,50),"Road gradient and camber");raw=doc.tobytes();doc.close()
+                raw = make_synthetic_pdf(["Road gradient and camber"])
                 a=upload("schedule-a.pdf",raw);b=upload("schedule-b.pdf",raw)
                 # Explicitly verified synthetic schedule rows, same basis/revision/alignment.
                 for fid,code in ((a,"TCS-1"),(b,"TCS-2")):

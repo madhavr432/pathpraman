@@ -1,6 +1,6 @@
 ## GeoTIFF intake and metadata review (CG-015)
 
-Upload `.tif` or `.tiff` using `POST /api/runs/{run_id}/uploads` with multipart `file`. Maximum 10 MiB; uploaded bytes are hash-registered and remain queued. The original source is immutable for a given registered file ID.
+Upload `.tif` or `.tiff` (directly or inside a `.zip` package) using `POST /api/runs/{run_id}/uploads` with multipart `file`. Maximum 512 MiB per upload (`1 GiB` safe ZIP expansion budget); uploaded bytes are hash-registered and remain queued. The original source is immutable for a given registered file ID.
 
 `GET /api/runs/{run_id}/files/{file_id}/raster-inspection` (any run-scoped authenticated role) returns SHA-256, EPSG, dimensions, transform, numeric dtype and band-unit metadata. It accepts single-band, georeferenced, north-up, unscaled rasters within four million cells, with explicit supported numeric types and identifiable EPSG. Local memory-backed GeoTIFF parsing; no remote model or raster service. Invalid raster structure is rejected.
 

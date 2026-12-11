@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 from .engineering_validation import EngineeringValidation,parse,source
 from .local_ingestion import verified_bytes
+from .utm_utils import lonlat_to_utm
 
 def finite(x):
     return isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(x)
@@ -36,7 +37,6 @@ class GISValidation:
             a,ar=self._row(run,left_id);b,br=self._row(run,right_id)
             if a["file_id"]==b["file_id"] or scope(ar)!=scope(br):raise ValueError("Distinct sources with identical verified alignment coverage required")
             ac,bc=coordinates(ar),coordinates(br)
-            from pyproj import Transformer,CRS
             from shapely.geometry import LineString
             allc=ac+bc
             def zone(c):return min(60,int((c[0]+180)//6)+1)
@@ -44,8 +44,7 @@ class GISValidation:
             if len(zones)!=1 or len(hemis)!=1:raise ValueError("Single UTM zone and hemisphere required")
             if max(c[0] for c in allc)-min(c[0] for c in allc)>2 or max(c[1] for c in allc)-min(c[1] for c in allc)>2:raise ValueError("Alignment extent exceeds local projection budget")
             epsg=(32600 if next(iter(hemis)) else 32700)+next(iter(zones))
-            t=Transformer.from_crs(CRS.from_epsg(4326),CRS.from_epsg(epsg),always_xy=True)
-            la=LineString([t.transform(*c,errcheck=True) for c in ac]);lb=LineString([t.transform(*c,errcheck=True) for c in bc])
+            la=LineString([lonlat_to_utm(c[0],c[1],epsg) for c in ac]);lb=LineString([lonlat_to_utm(c[0],c[1],epsg) for c in bc])
             if not la.is_valid or not lb.is_valid or min(la.length,lb.length)<=0:raise ValueError("Invalid projected geometry")
             # Discrete symmetric Hausdorff on densified projected polylines.
             # Bound approximation by sample spacing (distance-to-line is 1-Lipschitz).

@@ -12,16 +12,15 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-import pymupdf
-
 from app_v2.evidence_crops import EvidenceCropper
+from app_v2.pdf_utils import read_pdf_info
 from app_v2.resource_monitor import ResourceMonitor
 from dpr_database_v2.backend.app.db.common import js, path_in
 from dpr_database_v2.backend.app.db.local_ingestion import ProtectedFile, verified_bytes
 
 MAX_DOCLING_PAGES = 20
 MAX_DOCLING_TABLES = 100
-MAX_DOCLING_FILE_BYTES = 50 * 1024 * 1024
+MAX_DOCLING_FILE_BYTES = 100 * 1024 * 1024
 DEFAULT_DOCLING_THREADS = 2
 DEFAULT_DOCLING_TIMEOUT_S = 60.0
 DEFAULT_DOCLING_HEADROOM_MB = 256.0
@@ -253,19 +252,19 @@ class LocalDoclingTableAdapter:
                 )
 
             page_heights: dict[int, float] = {}
-            with pymupdf.open(stream=data, filetype="pdf") as pdf_doc:
-                if pdf_doc.needs_pass:
-                    raise ProtectedFile("Password protected PDF")
-                total_pages = len(pdf_doc)
-                if f["page_count"] is not None and f["page_count"] != total_pages:
-                    raise ValueError("Page count mismatch")
-                eff_end = total_pages if end_page is None else end_page
-                if eff_end > total_pages:
-                    raise ValueError("Requested page range exceeds PDF page count")
-                if eff_end - start_page + 1 > MAX_DOCLING_PAGES:
-                    raise ValueError(f"Page range exceeds {MAX_DOCLING_PAGES}-page Docling budget")
-                for pno in range(start_page, eff_end + 1):
-                    page_heights[pno] = float(pdf_doc[pno - 1].rect.height)
+            try:
+                total_pages, rects, _ = read_pdf_info(data, extract_text=False)
+            except PermissionError as exc:
+                raise ProtectedFile("Password protected PDF") from exc
+            if f["page_count"] is not None and f["page_count"] != total_pages:
+                raise ValueError("Page count mismatch")
+            eff_end = total_pages if end_page is None else end_page
+            if eff_end > total_pages:
+                raise ValueError("Requested page range exceeds PDF page count")
+            if eff_end - start_page + 1 > MAX_DOCLING_PAGES:
+                raise ValueError(f"Page range exceeds {MAX_DOCLING_PAGES}-page Docling budget")
+            for pno in range(start_page, eff_end + 1):
+                page_heights[pno] = float(rects[pno - 1].height)
 
             try:
                 converter = self._get_converter()

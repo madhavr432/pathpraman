@@ -8,15 +8,17 @@ Use the secured V2 API only. This guide is for synthetic development/demo inputs
 |---|---|---|
 | Health | GET /health | Show service availability only. |
 | Projects | GET /api/runs; POST /api/runs | Create using project_name and package_mode (HAM/EPC/Unknown); retain returned run_id. Creation requires wildcard writer scope. |
-| Upload | POST /api/runs/{run_id}/uploads | multipart field file, one file/request, max 10 MiB; retain file_id and sha256. PDF/XLSX/PPTX/KML/KMZ/TIF/TIFF. |
+| Upload | POST /api/runs/{run_id}/uploads | multipart field file, one file/request, max 512 MiB; retain file_id and sha256. PDF/XLSX/PPTX/KML/KMZ/TIF/TIFF/ZIP (ZIP safe expansion budget 1 GiB; archive response includes `is_archive` and `extracted_files`). |
 | File list | GET /api/runs/{run_id}/files | Display registered IDs and actual ingestion status; do not invent verification. |
-| Start audit | POST /api/runs/{run_id}/jobs/pipeline | JSON example: {"file_ids":["registered-id"],"ocr":true,"semantic":true,"max_passages":25}. 202 means accepted, not completed; retain job_id. |
+| Start audit | POST /api/runs/{run_id}/jobs/pipeline | JSON example: {"file_ids":["registered-id"],"ocr":true,"semantic":true,"max_passages":25}. Selected files capped at 100 files / 1 GiB pipeline budget. 202 means accepted, not completed; retain job_id. |
 | Job progress | GET /api/runs/{run_id}/jobs/{job_id} | Poll at 2–3 s initially, back off on 429 and use Retry-After. Use pipeline/status for stage/file counts after processing starts. Never start a second concurrent audit. Stop polling on terminal status; queued/running are not approval. |
-| Findings | GET /api/runs/{run_id}/findings | Display actual severity, pending/confirmed/dismissed/edited/needs_info and source locators. |
+| Findings | GET /api/runs/{run_id}/findings | Display actual severity (4 severities only: `critical`, `major`, `minor`, `advisory`), pending/confirmed/dismissed/edited/needs_info and source locators. |
 | Review | PATCH /api/findings/{finding_id}/decision | Reviewer/admin only; JSON {"run_id":"registered-run","decision":"needs_info","comment":"Check source"}. Other supported decisions: confirm, dismiss, edit_digit (edited_value required). |
+| Checklists | GET /api/runs/{run_id}/judgement-checklist (alias `/judgement`); PATCH `/judgement-checklist/{item_id}` (alias `/judgement/{item_id}/decision`); PATCH `/completeness/{item_id}` (alias `/completeness/{item_id}/decision`) | Officer judgement & completeness checklist review (`reviewer`/`admin`). |
+| Rulebook | GET /api/rulebook | Offline-only IRC/MoRTH/NHAI standards catalog and `not_evaluated_label` (any authenticated role). |
 | Evidence | GET /api/runs/{run_id}/findings/{finding_id}/crop | Use authenticated fetch and Blob; missing crop is a legitimate state. Never put tokens in image URLs. |
 | Search | POST /api/runs/{run_id}/semantic/search | {"query":"road gradient","top_k":5}. Show source locators and review_required; retrieval is not an approval. |
-| Export | GET /api/runs/{run_id}/export/pdf and /export | Authenticated fetch; PDF as Blob, JSON as structured data. Keep disclaimer and human review status visible. |
+| Export | GET /api/runs/{run_id}/export/pdf and /export (alias /export/json) | Authenticated fetch; PDF as Blob, JSON as structured data. Keep disclaimer and human review status visible. |
 
 Prefix the API routes with the local configured backend address in the proxy only. The synchronous pipeline/start route remains available for development but must not be mixed with queued processing. A job may end completed_with_warnings, failed or interrupted; show the result and retry_required. A queued job may not yet have a pipeline journal (404 is not failure). Send the same registered file IDs and budgets for retry. The semantic retry now counts already stored exact passages separately from new attempts. A zero passage budget checks persisted coverage without embedding new passages, but can still initialize the configured local model. No automatic restart/resume of entire pipeline. The frontend should retain job IDs and requests locally according to its privacy policy.
 

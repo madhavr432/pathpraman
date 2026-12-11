@@ -92,16 +92,21 @@ class EngineeringValidation:
             from .local_ingestion import verified_bytes
             cfg=parse(rule["rule_logic_json"])
             table,param,op,lo,hi,context=validate_logic(cfg,rule["units"],stored=True)
-            standard=self.db.op.file(run_id,cfg["standard_file_id"])
-            if standard["ingestion_status"]!="processed": return {"status":"not_evaluated","reason":"Standard source not processed","results":[]}
-            if standard["file_id"]==file_id: raise ValueError("Standard and engineering source must be distinct")
-            std,_=verified_bytes(self.db,run_id,standard["file_id"])
-            reviewed=cfg.get("_review")
-            if reviewed is not None:
-                if not isinstance(reviewed,dict) or reviewed.get("standard_sha256")!=std["sha256"]:raise ValueError("Approved standard digest mismatch")
+            if cfg.get("rule_source_type")=="curated_registry" and not cfg.get("standard_file_id"):
                 target_file,_=verified_bytes(self.db,run_id,file_id)
                 if target_file["ingestion_status"] in ("failed","protected"):raise ValueError("Engineering source unavailable")
-            target=dict(file_id=standard["file_id"],locator=cfg["standard_locator"],requirement_id=requirement_id,edition=rule["edition_year"],clause=rule["clause_ref"],source_sha256=standard["sha256"])
+                target=dict(locator=cfg["standard_locator"],requirement_id=requirement_id,edition=rule["edition_year"],clause=rule["clause_ref"],authoritative_source=rule["authoritative_source"])
+            else:
+                standard=self.db.op.file(run_id,cfg["standard_file_id"])
+                if standard["ingestion_status"]!="processed": return {"status":"not_evaluated","reason":"Standard source not processed","results":[]}
+                if standard["file_id"]==file_id: raise ValueError("Standard and engineering source must be distinct")
+                std,_=verified_bytes(self.db,run_id,standard["file_id"])
+                reviewed=cfg.get("_review")
+                if reviewed is not None:
+                    if not isinstance(reviewed,dict) or reviewed.get("standard_sha256")!=std["sha256"]:raise ValueError("Approved standard digest mismatch")
+                    target_file,_=verified_bytes(self.db,run_id,file_id)
+                    if target_file["ingestion_status"] in ("failed","protected"):raise ValueError("Engineering source unavailable")
+                target=dict(file_id=standard["file_id"],locator=cfg["standard_locator"],requirement_id=requirement_id,edition=rule["edition_year"],clause=rule["clause_ref"],source_sha256=standard["sha256"])
             results=[]
             for r in self.db.analytical.list_rows(run_id,table):
                 if r["file_id"]!=file_id: continue

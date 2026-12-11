@@ -55,8 +55,8 @@ class AppV2EngineeringTests(unittest.TestCase):
                 rev_h = {"Authorization": f"Bearer {rev_tok}"}
                 scoped_ingest_h = {"Authorization": f"Bearer {scoped_ingest_tok}"}
 
-                import pymupdf
-                fixture=pymupdf.open();fixture.new_page().insert_text((30,50),"Synthetic clause 1; test only");std_bytes=fixture.tobytes();fixture.close()
+                from pdf_fixture import make_synthetic_pdf
+                std_bytes = make_synthetic_pdf(["Synthetic clause 1; test only"])
                 file_ids = client.post(
                     f"/api/runs/{run_id}/files",
                     headers=ingest_h,
