@@ -26,7 +26,13 @@ from .common import safe_relative
 from .models import Finding, Severity, Source
 
 VALID_SEVERITIES: tuple[Severity, ...] = ("critical", "major", "minor", "advisory")
-VALID_CHAINAGE_BASES: tuple[str, ...] = ("Existing", "Design", "Reverse", "Unknown")
+VALID_CHAINAGE_BASES: tuple[str, ...] = (
+    "Existing",
+    "Design",
+    "Reverse",
+    "Unknown",
+    "Not applicable",
+)
 
 EXCEL_ERROR_LITERALS: frozenset[str] = frozenset(
     {
@@ -491,12 +497,15 @@ def scan_pptx_deck(
             )
         )
 
+    cost_figures = extract_pptx_cost_figures(pptx_bytes, file_name, file_id=fid)
+
     return {
         "file_name": file_name,
         "slide_count": len(prs.slides),
         "leaks": leaks,
         "reported_lengths_km": reported_lengths,
         "distinct_lengths_km": distinct_values,
+        "cost_figures": cost_figures,
         "findings": findings,
     }
 
@@ -544,12 +553,20 @@ def _try_libreoffice_recalc(xlsx_bytes: bytes, file_name: str) -> tuple[bytes, s
 def _normalize_chainage_basis(text: str | None) -> str:
     if not text:
         return "Unknown"
-    low = text.lower()
-    if "existing" in low:
+    low = " ".join(text.lower().split())
+    if any(tok in low for tok in ("not applicable", "n/a")):
+        return "Not applicable"
+    has_existing = bool(re.search(r"\bexisting\b", low))
+    has_design = bool(re.search(r"\bdesign\b", low))
+    has_reverse = bool(re.search(r"\breverse\b", low))
+    # Ambiguous if multiple mutually exclusive bases appear in the same context.
+    if sum((has_existing, has_design, has_reverse)) > 1:
+        return "Unknown"
+    if has_existing:
         return "Existing"
-    if "design" in low:
+    if has_design:
         return "Design"
-    if "reverse" in low:
+    if has_reverse:
         return "Reverse"
     return "Unknown"
 
@@ -673,6 +690,7 @@ def scan_workbook_hygiene(
     leaks: list[dict[str, Any]] = []
     findings: list[dict[str, Any]] = []
     recap_summaries: dict[str, list[dict[str, Any]]] = {}
+    cost_figures: list[dict[str, Any]] = []
     curve_sheets: list[str] = []
     curve_entries: list[dict[str, Any]] = []
     hcr_rows: list[dict[str, Any]] = []
@@ -811,6 +829,14 @@ def scan_workbook_hygiene(
                 extracted_recap = _extract_recap_summaries(sheet_name, rows_by_idx)
                 if extracted_recap:
                     recap_summaries[sheet_name] = extracted_recap
+                cost_figures.extend(
+                    _extract_recap_cost_figures(
+                        sheet_name,
+                        rows_by_idx,
+                        file_name=file_name,
+                        file_id=fid,
+                    )
+                )
 
             if is_curve and rows_by_idx:
                 curve_sheets.append(sheet_name)
@@ -841,6 +867,7 @@ def scan_workbook_hygiene(
         "errors": errors,
         "leaks": leaks,
         "recap_summaries": recap_summaries,
+        "cost_figures": cost_figures,
         "curve_reports": {
             "sheets": curve_sheets,
             "entries": curve_entries,
@@ -1315,5 +1342,527 @@ def parse_kmz_alignment(
         "chainage_min": chainage_min,
         "chainage_max": chainage_max,
         "chainage_span_m": chainage_span_m,
+        "findings": findings,
+    }
+
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Cost RECAP vs PPTX vs Draft DPR extraction & reconciliation
+# ---------------------------------------------------------------------------
+
+_INDIAN_NUM_RE = re.compile(
+    r"^(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?$"
+)
+_COST_UNIT_TOKEN_RE = re.compile(
+    r"(?:inr|rs\.?|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr\.?|lakhs?|lacs?|million|mn)\b",
+    re.IGNORECASE,
+)
+_COST_CURRENCY_PREFIX_RE = re.compile(
+    r"(?:inr|rs\.?|₹)\s*([\d,]+(?:\.\d+)?)\b(?!\s*(?:crores?|cr\.?|lakhs?|lacs?|million|mn)\b)",
+    re.IGNORECASE,
+)
+_TABLE_HEADING_RE = re.compile(r"(?i)\b(table\s+\d+(?:\.\d+)*(?:\s*[:\-–]\s*[^\n]+)?)\b")
+_SCALE_UNIT_HINT_RE = re.compile(
+    r"\b(crores?|cr\.?|lakhs?|lacs?|million|mn)\b",
+    re.IGNORECASE,
+)
+_CURRENCY_UNIT_HINT_RE = re.compile(
+    r"\b(inr|rs\.?)\b|₹",
+    re.IGNORECASE,
+)
+
+
+def _extract_unit_hint(text: str) -> str | None:
+    """Prefer explicit scale units (Cr/Lakh/Million) over bare currency (INR/Rs)."""
+    if not text:
+        return None
+    m = _SCALE_UNIT_HINT_RE.search(text)
+    if m:
+        return m.group(1)
+    m_cur = _CURRENCY_UNIT_HINT_RE.search(text)
+    return m_cur.group(0) if m_cur else None
+
+
+def parse_indian_number(raw: Any) -> float | None:
+    """Parse an int, float, or Indian-comma formatted numeric string without guessing."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        val = float(raw)
+        return val if math.isfinite(val) else None
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    cleaned = re.sub(r"^(?:inr|rs\.?|₹)\s*", "", cleaned, flags=re.IGNORECASE).strip()
+    if not _INDIAN_NUM_RE.match(cleaned):
+        return None
+    try:
+        val = float(cleaned.replace(",", ""))
+    except ValueError:
+        return None
+    return val if math.isfinite(val) else None
+
+
+def normalize_cost_value(
+    value: float | None,
+    unit_text: str | None,
+) -> tuple[float | None, str | None, str]:
+    """Normalize a numeric cost value to INR_CR when unit is unambiguous."""
+    if value is None or not math.isfinite(value):
+        return None, None, "uncertain"
+    if not unit_text or not isinstance(unit_text, str):
+        return None, None, "uncertain"
+    low = unit_text.strip().lower()
+    if not low:
+        return None, None, "uncertain"
+    if any(tok in low for tok in ("crore", "cr.", "cr")):
+        return round(value, 6), "INR_CR", "verified"
+    if any(tok in low for tok in ("lakh", "lac")):
+        return round(value / 100.0, 6), "INR_CR", "verified"
+    if "million" in low or re.search(r"\bmn\b", low):
+        return round(value / 10.0, 6), "INR_CR", "verified"
+    if any(tok in low for tok in ("inr", "rs", "₹")):
+        return round(value / 10_000_000.0, 6), "INR_CR", "verified"
+    return None, None, "uncertain"
+
+
+def classify_cost_category(
+    label: str,
+    *,
+    sheet_or_context: str = "",
+) -> tuple[str, str]:
+    """Map a cost label + context to (category, scope_level).
+
+    Returns ("unknown", "unknown") when no explicit cost category is matched.
+    """
+    low = " ".join((label or "").lower().split())
+    ctx = " ".join((sheet_or_context or "").lower().split())
+    if not low:
+        return "unknown", "unknown"
+
+    # Explicit component-level costs must never be confused with grand totals.
+    if any(k in low for k in ("utility shifting", "shifting of utilities", "electrical shifting")):
+        return "utility_shifting", "component"
+    if any(k in low for k in ("land acquisition", "la cost", "r&r", "rehabilitation")):
+        return "la_cost", "component"
+    if any(k in low for k in ("centages", "agency charges", "escalation", "contingency", "contingencies")):
+        return "centages", "component"
+    if any(k in low for k in ("o&m", "maintenance cost", "operation & maintenance", "operation and maintenance")):
+        return "maintenance", "component"
+    if any(k in low for k in ("structures cost", "bridge cost", "rob cost")):
+        return "structures_cost", "component"
+    if any(k in low for k in ("civil cost", "civil work", "construction cost")):
+        return "civil_cost", "component"
+    if "base project cost" in low or re.search(r"\bbpc\b", low):
+        return "bpc", "component"
+
+    # Mode-qualified or overall project totals.
+    is_total_phrase = any(
+        k in low
+        for k in ("total project cost", "estimated project cost", "grand total", "total cost", "project cost")
+    ) or bool(re.search(r"\btpc\b", low))
+
+    has_ham = bool(re.search(r"\bham\b", low)) or (is_total_phrase and bool(re.search(r"\bham\b", ctx)))
+    has_epc = bool(re.search(r"\bepc\b", low)) or (is_total_phrase and bool(re.search(r"\bepc\b", ctx)))
+
+    if has_ham and (is_total_phrase or "ham cost" in low):
+        return "ham_cost", "total"
+    if has_epc and (is_total_phrase or "epc cost" in low):
+        return "epc_cost", "total"
+    if is_total_phrase:
+        return "total_project_cost", "total"
+
+    return "unknown", "unknown"
+
+
+def _detect_sheet_column_units(rows_by_idx: dict[int, list[tuple[int, str, Any]]]) -> dict[int, str]:
+    """Detect column-level unit hints from the top header rows of a RECAP sheet."""
+    col_units: dict[int, str] = {}
+    for r_idx in sorted(rows_by_idx)[:10]:
+        for col_idx, _, val in rows_by_idx[r_idx]:
+            if not isinstance(val, str):
+                continue
+            unit = _extract_unit_hint(val)
+            if unit and any(w in val.lower() for w in ("amount", "cost", "total", "inr", "rs", "crore", "lakh", "cr")):
+                col_units[col_idx] = unit
+    return col_units
+
+
+def _extract_recap_cost_figures(
+    sheet_name: str,
+    rows_by_idx: dict[int, list[tuple[int, str, Any]]],
+    *,
+    file_name: str,
+    file_id: str,
+) -> list[dict[str, Any]]:
+    """Extract structured, unit-normalized cost figures from an Excel RECAP sheet."""
+    col_units = _detect_sheet_column_units(rows_by_idx)
+    entries: list[dict[str, Any]] = []
+
+    for r_idx in sorted(rows_by_idx):
+        cells = sorted(rows_by_idx[r_idx], key=lambda item: item[0])
+        text_parts = [str(val).strip() for _, _, val in cells if isinstance(val, str) and str(val).strip()]
+        if not text_parts:
+            continue
+        joined = " | ".join(text_parts)
+        low = joined.lower()
+        if not any(kw in low for kw in RECAP_LABEL_KEYWORDS):
+            continue
+
+        category, scope_level = classify_cost_category(joined, sheet_or_context=sheet_name)
+        if category == "unknown":
+            continue
+
+        row_unit_hint = _extract_unit_hint(joined)
+
+        for col_idx, coord, val in cells:
+            num_val = parse_indian_number(val)
+            if num_val is None:
+                continue
+            unit_hint = col_units.get(col_idx) or row_unit_hint
+            norm_val, norm_unit, unit_status = normalize_cost_value(num_val, unit_hint)
+            status = "verified" if unit_status == "verified" else "uncertain"
+            entries.append(
+                {
+                    "file_id": file_id,
+                    "file_name": file_name,
+                    "source_type": "xlsx_recap",
+                    "sheet_name": sheet_name,
+                    "cell_ref": coord,
+                    "slide_number": None,
+                    "page_number": None,
+                    "table_ref": None,
+                    "source_locator": f"{file_name}: {sheet_name}!{coord}",
+                    "category": category,
+                    "scope_level": scope_level,
+                    "original_label": joined,
+                    "original_value": str(val),
+                    "original_unit": unit_hint,
+                    "normalized_value_cr": norm_val,
+                    "normalized_unit": norm_unit,
+                    "extraction_status": status,
+                    "confidence": 0.95 if status == "verified" else 0.55,
+                    "context": joined,
+                }
+            )
+    return entries
+
+
+def _extract_cost_figures_from_text_block(
+    text: str,
+    *,
+    file_id: str,
+    file_name: str,
+    source_type: str,
+    source_locator: str,
+    slide_number: int | None = None,
+    page_number: int | None = None,
+) -> list[dict[str, Any]]:
+    """Extract contextual cost figures from a text block (PPTX shape/table or DPR page)."""
+    if not text or not text.strip():
+        return []
+    entries: list[dict[str, Any]] = []
+    current_table: str | None = None
+
+    for raw_line in text.splitlines():
+        line = " ".join(raw_line.split())
+        if not line:
+            continue
+        tbl_m = _TABLE_HEADING_RE.search(line)
+        if tbl_m:
+            current_table = tbl_m.group(1).strip()
+
+        category, scope_level = classify_cost_category(line)
+        if category == "unknown":
+            continue
+
+        matches: list[tuple[str, str | None, str]] = []
+        for m in _COST_UNIT_TOKEN_RE.finditer(line):
+            matches.append((m.group(1), m.group(2), m.group(0)))
+        if not matches:
+            for m in _COST_CURRENCY_PREFIX_RE.finditer(line):
+                matches.append((m.group(1), "INR", m.group(0)))
+
+        if not matches:
+            # Label matched but no numeric value with unit; record as uncertain without inventing zero.
+            entries.append(
+                {
+                    "file_id": file_id,
+                    "file_name": file_name,
+                    "source_type": source_type,
+                    "sheet_name": None,
+                    "cell_ref": None,
+                    "slide_number": slide_number,
+                    "page_number": page_number,
+                    "table_ref": current_table,
+                    "source_locator": source_locator if not current_table else f"{source_locator}, {current_table}",
+                    "category": category,
+                    "scope_level": scope_level,
+                    "original_label": line,
+                    "original_value": None,
+                    "original_unit": None,
+                    "normalized_value_cr": None,
+                    "normalized_unit": None,
+                    "extraction_status": "uncertain",
+                    "confidence": 0.4,
+                    "context": line,
+                }
+            )
+            continue
+
+        for raw_num, unit_str, full_match in matches:
+            num_val = parse_indian_number(raw_num)
+            norm_val, norm_unit, unit_status = normalize_cost_value(num_val, unit_str)
+            status = "verified" if (num_val is not None and unit_status == "verified") else "uncertain"
+            loc = source_locator if not current_table else f"{source_locator}, {current_table}"
+            entries.append(
+                {
+                    "file_id": file_id,
+                    "file_name": file_name,
+                    "source_type": source_type,
+                    "sheet_name": None,
+                    "cell_ref": None,
+                    "slide_number": slide_number,
+                    "page_number": page_number,
+                    "table_ref": current_table,
+                    "source_locator": loc,
+                    "category": category,
+                    "scope_level": scope_level,
+                    "original_label": line,
+                    "original_value": full_match.strip(),
+                    "original_unit": unit_str,
+                    "normalized_value_cr": norm_val,
+                    "normalized_unit": norm_unit,
+                    "extraction_status": status,
+                    "confidence": 0.9 if status == "verified" else 0.5,
+                    "context": line,
+                }
+            )
+    return entries
+
+
+def extract_pptx_cost_figures(
+    pptx_bytes: bytes,
+    file_name: str,
+    *,
+    file_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Extract contextual cost figures from PATSC PowerPoint slides, tables, and notes."""
+    fid = file_id or file_name
+    prs = Presentation(io.BytesIO(pptx_bytes))
+    results: list[dict[str, Any]] = []
+    for slide_idx, slide in enumerate(prs.slides, 1):
+        blocks = _iter_pptx_shape_texts(slide.shapes, file_name, slide_idx)
+        if getattr(slide, "has_notes_slide", False):
+            notes_tf = getattr(slide.notes_slide, "notes_text_frame", None)
+            if notes_tf and (notes_tf.text or "").strip():
+                blocks.append((f"{file_name}: slide {slide_idx}, notes", notes_tf.text))
+        for locator, text in blocks:
+            results.extend(
+                _extract_cost_figures_from_text_block(
+                    text,
+                    file_id=fid,
+                    file_name=file_name,
+                    source_type="pptx_slide",
+                    source_locator=locator,
+                    slide_number=slide_idx,
+                )
+            )
+    return results
+
+
+def extract_dpr_cost_figures(
+    pdf_pages: str | list[str] | tuple[str, ...] | dict[int, str],
+    file_name: str,
+    *,
+    file_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Extract contextual cost figures from Draft DPR PDF pages with page/table references."""
+    fid = file_id or file_name
+    results: list[dict[str, Any]] = []
+    for page_no, page_text in _normalize_pdf_pages(pdf_pages):
+        locator = f"{file_name}: page {page_no}" if page_no is not None else f"{file_name}: document"
+        results.extend(
+            _extract_cost_figures_from_text_block(
+                page_text,
+                file_id=fid,
+                file_name=file_name,
+                source_type="dpr_pdf",
+                source_locator=locator,
+                page_number=page_no,
+            )
+        )
+    return results
+
+
+def _cost_entry_to_source(
+    entry: dict[str, Any],
+    *,
+    source_label: str,
+    sort_order: int,
+) -> dict[str, Any]:
+    val_repr = entry.get("original_value")
+    if entry.get("normalized_value_cr") is not None:
+        val_repr = f"{entry.get('original_value')} ({entry['normalized_value_cr']:.4f} INR Cr)"
+    return _build_source(
+        file_id=str(entry["file_id"]),
+        source_label=source_label,
+        source_role=source_label,
+        sort_order=sort_order,
+        page_number=entry.get("page_number"),
+        sheet_name=entry.get("sheet_name"),
+        cell_ref=entry.get("cell_ref"),
+        slide_number=entry.get("slide_number"),
+        source_locator=str(entry["source_locator"]),
+        extracted_value=str(val_repr) if val_repr is not None else None,
+        extraction_status="verified" if entry.get("extraction_status") == "verified" else "uncertain",
+    )
+
+
+def reconcile_cost_figures(
+    cost_entries: list[dict[str, Any]],
+    *,
+    run_id: str = "offline",
+    abs_tolerance_cr: float = 0.5,
+    pct_tolerance: float = 0.01,
+) -> dict[str, Any]:
+    """Reconcile semantically equivalent cost figures across distinct DPR sources."""
+    if abs_tolerance_cr < 0 or pct_tolerance < 0:
+        raise ValueError("Cost reconciliation tolerances must be nonnegative")
+
+    findings: list[dict[str, Any]] = []
+    comparisons: list[dict[str, Any]] = []
+    seen_pairs: set[tuple[str, str, str]] = set()
+
+    for i, left in enumerate(cost_entries):
+        for right in cost_entries[i + 1 :]:
+            if left.get("file_id") == right.get("file_id"):
+                continue
+            if not left.get("source_locator") or not right.get("source_locator"):
+                continue
+            if not left.get("file_id") or not right.get("file_id"):
+                continue
+
+            cat_l, scope_l = left.get("category"), left.get("scope_level")
+            cat_r, scope_r = right.get("category"), right.get("scope_level")
+            if cat_l == "unknown" or cat_r == "unknown" or cat_l != cat_r:
+                continue
+            if scope_l == "unknown" or scope_r == "unknown" or scope_l != scope_r:
+                continue
+
+            pair_key = (
+                cat_l,
+                min(str(left["source_locator"]), str(right["source_locator"])),
+                max(str(left["source_locator"]), str(right["source_locator"])),
+            )
+            if pair_key in seen_pairs:
+                continue
+            seen_pairs.add(pair_key)
+
+            val_l = left.get("normalized_value_cr")
+            val_r = right.get("normalized_value_cr")
+            if val_l is None or val_r is None:
+                comparisons.append(
+                    {
+                        "category": cat_l,
+                        "status": "not_evaluated",
+                        "reason": "missing_or_unnormalized_value",
+                        "left_locator": left["source_locator"],
+                        "right_locator": right["source_locator"],
+                    }
+                )
+                continue
+
+            abs_delta = round(abs(float(val_l) - float(val_r)), 6)
+            denom = max(abs(float(val_l)), abs(float(val_r)), 1e-9)
+            pct_delta = abs_delta / denom
+            exceeds = abs_delta > abs_tolerance_cr and pct_delta > pct_tolerance
+
+            if not exceeds:
+                comparisons.append(
+                    {
+                        "category": cat_l,
+                        "status": "match",
+                        "abs_delta_cr": abs_delta,
+                        "pct_delta": round(pct_delta, 6),
+                        "left_locator": left["source_locator"],
+                        "right_locator": right["source_locator"],
+                    }
+                )
+                continue
+
+            both_verified = (
+                left.get("extraction_status") == "verified"
+                and right.get("extraction_status") == "verified"
+            )
+            src_a = _cost_entry_to_source(left, source_label="source_a", sort_order=0)
+            src_b = _cost_entry_to_source(right, source_label="source_b", sort_order=1)
+
+            if both_verified:
+                status = "confirmed_document_difference"
+                severity: Severity = "major"
+                ext_status = "verified"
+                conf = 0.95
+                title = (
+                    f"Cost discrepancy for {cat_l}: "
+                    f"{val_l:.2f} Cr vs {val_r:.2f} Cr (delta {abs_delta:.2f} Cr)"
+                )
+            else:
+                status = "needs_review"
+                severity = "minor"
+                ext_status = "uncertain"
+                conf = 0.5
+                title = (
+                    f"Potential cost discrepancy (uncertain extraction) for {cat_l}: "
+                    f"{val_l:.2f} Cr vs {val_r:.2f} Cr"
+                )
+
+            desc = (
+                f"Category '{cat_l}' (scope={scope_l}) differs between "
+                f"{left['source_locator']} [{left.get('original_value')} {left.get('original_unit') or ''} -> {val_l:.4f} INR Cr] "
+                f"and {right['source_locator']} [{right.get('original_value')} {right.get('original_unit') or ''} -> {val_r:.4f} INR Cr]. "
+                f"Delta = {abs_delta:.4f} INR Cr ({pct_delta * 100:.2f}%)."
+            )
+            comparisons.append(
+                {
+                    "category": cat_l,
+                    "status": status,
+                    "abs_delta_cr": abs_delta,
+                    "pct_delta": round(pct_delta, 6),
+                    "left_locator": left["source_locator"],
+                    "right_locator": right["source_locator"],
+                }
+            )
+            findings.append(
+                _build_finding_record(
+                    run_id=run_id,
+                    domain="cost",
+                    severity=severity,
+                    status=status,
+                    title=title,
+                    description=desc,
+                    rule_or_method="nh753b_cost_reconciliation_v1",
+                    sources=[src_a, src_b],
+                    confidence=conf,
+                    extraction_status=ext_status,
+                    applicability_assumptions=(
+                        f"Semantic category '{cat_l}' ({scope_l} scope) compared with "
+                        f"abs_tolerance={abs_tolerance_cr} INR Cr, pct_tolerance={pct_tolerance:.2%}."
+                    ),
+                    suggested_action="Verify cost tables and reconcile figures across RECAP, PATSC PPTX, and Draft DPR.",
+                    extra={
+                        "category": cat_l,
+                        "scope_level": scope_l,
+                        "abs_delta_cr": abs_delta,
+                        "pct_delta": round(pct_delta, 6),
+                    },
+                )
+            )
+
+    return {
+        "comparisons": comparisons,
         "findings": findings,
     }

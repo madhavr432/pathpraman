@@ -17,10 +17,18 @@ from dpr_database_v2.backend.app.db.common import path_in, uid
 from dpr_database_v2.backend.app.db.local_ingestion import verified_bytes
 from dpr_database_v2.backend.app.db.nh753b_hygiene import (
     check_completeness_package,
+    extract_dpr_cost_figures,
     parse_kmz_alignment,
+    reconcile_cost_figures,
     scan_pdf_metadata_leaks,
     scan_pptx_deck,
     scan_workbook_hygiene,
+)
+from dpr_database_v2.backend.app.db.schedule_parsers import (
+    check_chainage_compatibility,
+    parse_schedule_a_pdf_pages,
+    parse_schedule_b_pdf_pages,
+    parse_tcs_pdf_pages,
 )
 
 _FINDING_FIELDS = frozenset(
@@ -302,6 +310,8 @@ def run_hygiene_and_domain_scanners(
                 counts["hygiene_findings_created"] += 1
 
     pptx_lengths: list[dict[str, Any]] = []
+    all_cost_figures: list[dict[str, Any]] = []
+    parsed_schedule_groups: list[list[dict[str, Any]]] = []
     primary_kmz: dict[str, Any] | None = None
 
     for fid in sorted(valid_ids - standard_ids):
@@ -318,6 +328,20 @@ def run_hygiene_and_domain_scanners(
             pdf_res = scan_pdf_metadata_leaks(data, fname, run_id=run_id, file_id=fid)
             counts["pdf_leaks"] += len(pdf_res["leaks"])
             _save_many(pdf_res["findings"], fid)
+            if pdf_texts_by_file.get(fid):
+                all_cost_figures.extend(
+                    extract_dpr_cost_figures(pdf_texts_by_file[fid], fname, file_id=fid)
+                )
+                pages_map = pdf_texts_by_file[fid]
+                head_blob = "\n".join(pages_map[p] for p in sorted(pages_map)[:2]).lower()
+                if "schedule b" in head_blob or "schedule_b" in fname.lower() or "schedule-b" in fname.lower():
+                    sched_parsed = parse_schedule_b_pdf_pages(pages_map, fname, file_id=fid)
+                elif "schedule a" in head_blob or "schedule_a" in fname.lower() or "schedule-a" in fname.lower():
+                    sched_parsed = parse_schedule_a_pdf_pages(pages_map, fname, file_id=fid)
+                else:
+                    sched_parsed = parse_tcs_pdf_pages(pages_map, fname, file_id=fid)
+                if sched_parsed.get("schedule_rows"):
+                    parsed_schedule_groups.append(sched_parsed["schedule_rows"])
 
         elif ext in (".pptx", ".ppt"):
             try:
@@ -328,6 +352,7 @@ def run_hygiene_and_domain_scanners(
             counts["pptx_leaks"] += len(ppt_res["leaks"])
             for entry in ppt_res["reported_lengths_km"]:
                 pptx_lengths.append({**entry, "file_id": fid})
+            all_cost_figures.extend(ppt_res.get("cost_figures") or [])
             _save_many(ppt_res["findings"], fid)
 
         elif ext == ".xlsx":
@@ -353,6 +378,7 @@ def run_hygiene_and_domain_scanners(
 
             if wb_res["recap_summaries"]:
                 summary["recap_summaries"][fname] = wb_res["recap_summaries"]
+            all_cost_figures.extend(wb_res.get("cost_figures") or [])
 
             curve_entries = (wb_res.get("curve_reports") or {}).get("entries") or []
             curve_rows = [
@@ -410,6 +436,28 @@ def run_hygiene_and_domain_scanners(
                 primary_kmz = kmz_summary
 
     _cross_check_pptx_vs_kmz(db, run_id, pptx_lengths, primary_kmz, counts)
+
+    if all_cost_figures:
+        cost_rec = reconcile_cost_figures(all_cost_figures, run_id=run_id)
+        summary["cost_reconciliation"] = {
+            "extracted_figures": len(all_cost_figures),
+            "comparisons": len(cost_rec["comparisons"]),
+            "findings": len(cost_rec["findings"]),
+        }
+        anchor_cost_fid = str(all_cost_figures[0].get("file_id") or sorted(manifest)[0])
+        _save_many(cost_rec["findings"], anchor_cost_fid)
+
+    if len(parsed_schedule_groups) >= 2:
+        for i in range(len(parsed_schedule_groups)):
+            for j in range(i + 1, len(parsed_schedule_groups)):
+                compat = check_chainage_compatibility(
+                    parsed_schedule_groups[i],
+                    parsed_schedule_groups[j],
+                    run_id=run_id,
+                )
+                if compat["findings"]:
+                    anchor_sched_fid = str(parsed_schedule_groups[i][0]["file_id"])
+                    _save_many(compat["findings"], anchor_sched_fid)
 
     files_list = [
         {"file_id": fid, "file_name": Path(manifest[fid]["relative_path"]).name}

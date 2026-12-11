@@ -65,15 +65,35 @@ class LocalIngestion:
                     except PermissionError as exc: raise ProtectedFile("Password protected PDF") from exc
                     if total_pages>1500: raise ValueError("Page limit")
                     if f["page_count"] is not None and f["page_count"]!=total_pages: raise ValueError("Page count mismatch")
-                    missing=0; candidates=[]
+                    from .schedule_parsers import (
+                        parse_schedule_a_pdf_pages,
+                        parse_schedule_b_pdf_pages,
+                        parse_tcs_pdf_pages,
+                    )
+                    missing=0
                     for i,text in enumerate(texts,1):
                         if not text.strip(): missing+=1
                         docs.append({"locator":f"page {i}","text":text,"status":"uncertain" if not text.strip() else "unverified"})
-                        for match in PAT.finditer(text):
-                            n,a,b,length,code=match.groups()
-                            if metres(b)<metres(a): continue
-                            candidates.append(dict(file_id=file_id,schedule_name="TCS",row_key=n,chainage_start=metres(a),chainage_end=metres(b),length_m=int(length),item_code=code,source_locator=f"page {i}, row {n}",raw={"station_equations":None,"extraction_pattern":"TCS text row","chainage_start":a,"chainage_end":b},units={"chainage_start":"m","chainage_end":"m","length_m":"m"},chainage_basis="Unknown",alignment_id=None,revision=None,extraction_status="unverified"))
-                    rows["schedule_rows"]=candidates; totals.update(pages=total_pages,empty_text_pages=missing,schedule_candidates=len(candidates))
+                    fname=Path(f["relative_path"]).name
+                    joined_head="\n".join(texts[:2]).lower()
+                    if "schedule b" in joined_head or "schedule_b" in fname.lower() or "schedule-b" in fname.lower():
+                        parsed=parse_schedule_b_pdf_pages(texts,fname,file_id=file_id)
+                    elif "schedule a" in joined_head or "schedule_a" in fname.lower() or "schedule-a" in fname.lower():
+                        parsed=parse_schedule_a_pdf_pages(texts,fname,file_id=file_id)
+                    else:
+                        parsed=parse_tcs_pdf_pages(texts,fname,file_id=file_id)
+                    candidates=[
+                        {**r,"extraction_status":"unverified" if r["extraction_status"]=="verified" else "uncertain"}
+                        for r in parsed["schedule_rows"]
+                    ]
+                    tcs_candidates=[
+                        {**r,"extraction_status":"unverified" if r["extraction_status"]=="verified" else "uncertain"}
+                        for r in parsed.get("tcs_rows",[])
+                    ]
+                    rows["schedule_rows"]=candidates
+                    if tcs_candidates:
+                        rows["tcs_rows"]=tcs_candidates
+                    totals.update(pages=total_pages,empty_text_pages=missing,schedule_candidates=len(candidates),tcs_candidates=len(tcs_candidates))
                     warnings.append("Native text only; visual tables/OCR and alignment context require review")
                 elif ext==".xlsx":
                     import openpyxl
