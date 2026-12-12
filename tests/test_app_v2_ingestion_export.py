@@ -198,6 +198,16 @@ class AppV2IngestionExportTests(unittest.TestCase):
                 self.assertEqual(gen_again["created"], 0)
                 self.assertEqual(gen_again["reused"], 1)
 
+                all_f = client.get(f"/api/runs/{run_id}/findings", headers=ro_h)
+                self.assertEqual(all_f.status_code, 200)
+                self.assertEqual(len(all_f.json()), 1)
+                paged_f = client.get(f"/api/runs/{run_id}/findings?limit=1&offset=0", headers=ro_h)
+                self.assertEqual(paged_f.status_code, 200)
+                self.assertEqual(len(paged_f.json()), 1)
+                empty_page = client.get(f"/api/runs/{run_id}/findings?limit=1&offset=1", headers=ro_h)
+                self.assertEqual(empty_page.status_code, 200)
+                self.assertEqual(empty_page.json(), [])
+
                 # PDF export enforces auth & run scope and renders readable paginated PDF.
                 self.assertEqual(client.get(f"/api/runs/{run_id}/export/pdf").status_code, 401)
                 self.assertEqual(

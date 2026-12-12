@@ -329,8 +329,20 @@ def run_hygiene_and_domain_scanners(
     pavement_entries: list[dict[str, Any]] = []
     primary_kmz: dict[str, Any] | None = None
     soffice_available = bool(shutil.which("soffice") or shutil.which("libreoffice"))
+    seen_hygiene_hashes: set[str] = set()
+    unique_fids: list[str] = []
 
     for fid in sorted(valid_ids - standard_ids):
+        info = manifest[fid]
+        file_sha = str(info.get("sha256") or "").strip().lower()
+        if file_sha:
+            if file_sha in seen_hygiene_hashes:
+                counts["duplicate_files_skipped"] += 1
+                continue
+            seen_hygiene_hashes.add(file_sha)
+        unique_fids.append(fid)
+
+    for fid in unique_fids:
         info = manifest[fid]
         fname = Path(info["relative_path"]).name
         ext = Path(info["relative_path"]).suffix.lower()
@@ -344,11 +356,11 @@ def run_hygiene_and_domain_scanners(
             pdf_res = scan_pdf_metadata_leaks(data, fname, run_id=run_id, file_id=fid)
             counts["pdf_leaks"] += len(pdf_res["leaks"])
             _save_many(pdf_res["findings"], fid)
-            if pdf_texts_by_file.get(fid):
+            pages_map = pdf_texts_by_file.get(fid) or pdf_texts_by_file.get(fname)
+            if pages_map:
                 all_cost_figures.extend(
-                    extract_dpr_cost_figures(pdf_texts_by_file[fid], fname, file_id=fid)
+                    extract_dpr_cost_figures(pages_map, fname, file_id=fid)
                 )
-                pages_map = pdf_texts_by_file[fid]
                 head_blob = "\n".join(pages_map[p] for p in sorted(pages_map)[:2]).lower()
                 if "schedule b" in head_blob or "schedule_b" in fname.lower() or "schedule-b" in fname.lower():
                     sched_parsed = parse_schedule_b_pdf_pages(pages_map, fname, file_id=fid)
@@ -522,11 +534,22 @@ def run_hygiene_and_domain_scanners(
         if pav_rec["findings"]:
             _save_many(pav_rec["findings"], str(pavement_entries[0]["file_id"]))
 
-    files_list = [
-        {"file_id": fid, "file_name": Path(manifest[fid]["relative_path"]).name}
-        for fid in sorted(manifest)
-    ]
-    comp = check_completeness_package(files_list, pdf_texts_by_file, run_id=run_id)
+    unique_comp_hashes: set[str] = set()
+    files_list: list[dict[str, str]] = []
+    comp_pdf_texts: dict[str, Any] = {}
+    for fid in sorted(manifest):
+        file_sha = str(manifest[fid].get("sha256") or "").strip().lower()
+        if file_sha:
+            if file_sha in unique_comp_hashes:
+                continue
+            unique_comp_hashes.add(file_sha)
+        fname = Path(manifest[fid]["relative_path"]).name
+        files_list.append({"file_id": fid, "file_name": fname})
+        if fname in pdf_texts_by_file:
+            comp_pdf_texts[fname] = pdf_texts_by_file[fname]
+        elif fid in pdf_texts_by_file:
+            comp_pdf_texts[fid] = pdf_texts_by_file[fid]
+    comp = check_completeness_package(files_list, comp_pdf_texts, run_id=run_id)
     deduped_items: dict[tuple[str, str], dict[str, Any]] = {}
     for item in comp["completeness_items"]:
         key = (item["category"], item["required_document"])
@@ -559,14 +582,23 @@ def run_cad_cropbox_and_vlm(
     cad_results: list[dict[str, Any]] = []
     client = vlm_client or LocalOllamaVLMClient()
     vlm_budget_left = max(0, int(max_vlm_pages))
+    if vlm_budget_left == 0:
+        warnings("CAD/VLM scan skipped (max_vlm_pages=0)")
+        return cad_results
     cropper = EvidenceCropper(db)
     vlm_unavailable_warned = False
+    seen_cad_hashes: set[str] = set()
 
     for fid in sorted(valid_ids - standard_ids):
         info = manifest[fid]
         fname = Path(info["relative_path"]).name
         if Path(info["relative_path"]).suffix.lower() != ".pdf":
             continue
+        file_sha = str(info.get("sha256") or "").strip().lower()
+        if file_sha:
+            if file_sha in seen_cad_hashes:
+                continue
+            seen_cad_hashes.add(file_sha)
         try:
             _, data = verified_bytes(db, run_id, fid)
             scan = detect_mirrored_or_raster_pages(

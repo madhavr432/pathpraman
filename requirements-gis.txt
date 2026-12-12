@@ -1,4 +1,5 @@
 -r requirements-engineering.txt
-pyproj>=3.7
+# Note: pyproj native PROJ bindings are replaced by pure-Python WGS84 Kruger projection in utm_utils.py
 shapely>=2.0
+defusedxml>=0.7.1
 numpy>=1.26

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
@@ -1182,12 +1182,14 @@ def create_app(
         status: FindingStatus | None = None,
         tier: Tier | None = None,
         review_status: ReviewStatus | None = None,
+        limit: int | None = Query(default=None, ge=1, le=2000),
+        offset: int = Query(default=0, ge=0),
         principal: Principal = Depends(any_role),
         db: DPRDatabase = Depends(get_db),
     ) -> list[dict[str, Any]]:
         authorize_run(principal, run_id)
         try:
-            return db.list_findings(
+            rows = db.list_findings(
                 run_id,
                 severity=severity,
                 domain=domain,
@@ -1195,6 +1197,11 @@ def create_app(
                 tier=tier,
                 review_status=review_status,
             )
+            if offset:
+                rows = rows[offset:]
+            if limit is not None:
+                rows = rows[:limit]
+            return rows
         except Exception as exc:
             raise _map_db_error(exc) from exc
 
@@ -1535,7 +1542,7 @@ def create_app(
         authorize_run(principal, run_id)
         try:
             payload = db.export_findings_json(run_id)
-            pdf_bytes = render_findings_pdf(payload)
+            pdf_bytes = render_findings_pdf(payload, run_root=db.op.run_root(run_id))
         except Exception as exc:
             raise _map_db_error(exc) from exc
         safe_run_id = re.sub(r"[^A-Za-z0-9._-]+", "_", run_id)

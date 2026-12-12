@@ -216,3 +216,12 @@ def test_missing_values_uncertain_extraction_and_missing_locators() -> None:
     no_locator_entry = {**uncertain_entry, "source_locator": None, "extraction_status": "verified"}
     rec_no_loc = reconcile_cost_figures(wb_res["cost_figures"] + [no_locator_entry])
     assert rec_no_loc["findings"] == []
+
+
+def test_gst_rows_not_classified_as_net_civil_cost() -> None:
+    assert classify_cost_category("i | GST @ 18% on Civil Cost") == ("tax_and_cess", "component")
+    assert classify_cost_category("(B) Total Estimated Civil Construction Cost with GST (A+i):") == (
+        "tax_and_cess",
+        "component",
+    )
+    assert classify_cost_category("Total Project Cost (incl. GST)") == ("total_project_cost", "total")

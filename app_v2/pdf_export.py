@@ -2,15 +2,19 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
+from PIL import Image as PILImage
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from dpr_database_v2.backend.app.db.common import path_in
 
 
 class _NumberedCanvas(canvas.Canvas):
@@ -74,7 +78,26 @@ def _format_source_locator(src: dict[str, Any]) -> str:
     return "; ".join(parts)
 
 
-def render_findings_pdf(export_payload: dict[str, Any]) -> bytes:
+def _embed_crop_flowable(run_root: Path | None, crop_rel: Any) -> RLImage | None:
+    if run_root is None or not crop_rel:
+        return None
+    try:
+        crop_file = path_in(run_root, str(crop_rel), exists=True)
+        if crop_file.stat().st_size > 5 * 1024 * 1024:
+            return None
+        with PILImage.open(crop_file) as im:
+            w, h = im.size
+        if w <= 0 or h <= 0:
+            return None
+        max_w = 74 * mm
+        max_h = 48 * mm
+        scale = min(max_w / w, max_h / h)
+        return RLImage(str(crop_file), width=w * scale, height=h * scale)
+    except Exception:
+        return None
+
+
+def render_findings_pdf(export_payload: dict[str, Any], *, run_root: Path | None = None) -> bytes:
     """Render a deterministic local PDF report from export_findings_json(run_id)."""
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -162,6 +185,7 @@ def render_findings_pdf(export_payload: dict[str, Any]) -> bytes:
                 _p("Evidence Locators & Values", header_style),
             ]
         ]
+        embedded_crops = 0
         for f in findings:
             col1 = (
                 f"<b>{escape(str(f.get('finding_id')))}</b><br/>"
@@ -184,11 +208,17 @@ def render_findings_pdf(export_payload: dict[str, Any]) -> bytes:
             if f.get("evidence_crop_path"):
                 loc_lines.append(f"Primary Crop: {escape(str(f.get('evidence_crop_path')))}")
             col3 = "<br/>".join(loc_lines) if loc_lines else "No source locators attached."
+            col3_cell: Any = Paragraph(col3, body_style)
+            if f.get("evidence_crop_path") and embedded_crops < 25:
+                thumb = _embed_crop_flowable(run_root, f.get("evidence_crop_path"))
+                if thumb is not None:
+                    embedded_crops += 1
+                    col3_cell = [Paragraph(col3, body_style), Spacer(1, 3), thumb]
             table_data.append(
                 [
                     Paragraph(col1, body_style),
                     Paragraph(col2, body_style),
-                    Paragraph(col3, body_style),
+                    col3_cell,
                 ]
             )
 

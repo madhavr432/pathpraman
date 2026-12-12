@@ -379,3 +379,25 @@ def test_parse_kmz_alignment_flags_disconnected_segments_on_raw_kml() -> None:
     assert res["merged_segment_count"] == 2
     assert len(res["findings"]) == 1
     assert res["findings"][0]["severity"] == "minor"
+
+
+def test_check_completeness_package_skips_divider_page_followed_by_substantive_data() -> None:
+    files = [
+        "01_Main_DPR_Report.pdf",
+        "02_BOQ_RECAP.xlsx",
+        "03_Traffic_Survey_Report.pdf",
+        "04_Alignment.kmz",
+        "05_Curve_Report.xlsx",
+        "06_Executive_Presentation.pptx",
+    ]
+    pdf_texts = {
+        "03_Traffic_Survey_Report.pdf": [
+            "ANNEXURE-I\nFULVADI CHOKDI TURNING MOVEMENT COUNT SURVEY DATA",
+            "Station 116+670  Two Wheeler  1245  Car  890\nStation 118+000  Truck  412  Bus  115",
+            "ANNEXURE-II\nDEDIYAPADA BYPASS\nNIL",
+        ]
+    }
+    res = check_completeness_package(files, pdf_texts)
+    _assert_valid_findings(res)
+    assert len(res["blank_appendices"]) == 1
+    assert res["blank_appendices"][0]["appendix_name"] == "ANNEXURE-II"

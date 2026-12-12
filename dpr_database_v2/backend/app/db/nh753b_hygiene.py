@@ -1051,8 +1051,19 @@ def check_completeness_package(
     for fname, raw_payload in (pdf_texts_by_file or {}).items():
         fid = file_id_by_name.get(fname, fname)
         pages = _normalize_pdf_pages(raw_payload)
-        for page_no, page_text in pages:
+        for idx_p, (page_no, page_text) in enumerate(pages):
+            next_text = pages[idx_p + 1][1] if idx_p + 1 < len(pages) else ""
             for blank in _detect_blank_appendices_in_text(page_text):
+                is_divider_with_next_data = (
+                    bool(next_text.strip())
+                    and not PLACEHOLDER_TEXT_RE.search(page_text)
+                    and "|" not in page_text
+                    and "---" not in page_text
+                    and not APPENDIX_HEADING_RE.match(next_text.lstrip())
+                    and _is_substantive_appendix_body(next_text)
+                )
+                if is_divider_with_next_data:
+                    continue
                 appendix_name = blank["appendix_name"]
                 loc = (
                     f"{fname}: page {page_no} ({appendix_name})"
@@ -1454,6 +1465,13 @@ def classify_cost_category(
         return "maintenance", "component"
     if any(k in low for k in ("structures cost", "bridge cost", "rob cost")):
         return "structures_cost", "component"
+    if any(k in low for k in ("gst @", "gst on ", "goods and services tax", "labour cess")) or (
+        re.search(r"\bgst\b", low)
+        and not any(
+            k in low for k in ("total project cost", "estimated project cost", "grand total", "tpc")
+        )
+    ):
+        return "tax_and_cess", "component"
     if any(k in low for k in ("civil cost", "civil work", "construction cost")):
         return "civil_cost", "component"
     if "base project cost" in low or re.search(r"\bbpc\b", low):
