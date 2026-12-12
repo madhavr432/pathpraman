@@ -21,3 +21,13 @@ CREATE INDEX IF NOT EXISTS decisions_finding ON officer_decisions(run_id,finding
 CREATE INDEX IF NOT EXISTS extraction_file ON extraction_records(run_id,file_id,status);
 CREATE INDEX IF NOT EXISTS events_run ON pipeline_events(run_id,stage,created_at);
 CREATE INDEX IF NOT EXISTS queue_status ON revalidation_queue(run_id,status);
+CREATE TABLE IF NOT EXISTS chat_sessions(session_id TEXT PRIMARY KEY,run_id TEXT REFERENCES runs(run_id) ON DELETE CASCADE,scope_type TEXT NOT NULL CHECK(scope_type IN ('home','review')),title TEXT NOT NULL,language TEXT NOT NULL DEFAULT 'en' CHECK(language IN ('en','hi')),created_at TEXT NOT NULL,updated_at TEXT NOT NULL,CHECK((scope_type='home' AND run_id IS NULL) OR (scope_type='review' AND run_id IS NOT NULL)));
+CREATE TABLE IF NOT EXISTS chat_messages(message_id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,run_id TEXT REFERENCES runs(run_id) ON DELETE CASCADE,role TEXT NOT NULL CHECK(role IN ('user','assistant')),content TEXT NOT NULL,citations_json TEXT NOT NULL DEFAULT '[]',mode TEXT NOT NULL DEFAULT 'grounded_llm',llm_status TEXT NOT NULL DEFAULT 'not_used',created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS standard_documents(doc_id TEXT PRIMARY KEY,body TEXT NOT NULL CHECK(body IN ('IRC','MoRTH','NHAI','Other')),standard_title TEXT NOT NULL,edition TEXT NOT NULL,sha256 TEXT NOT NULL UNIQUE,page_count INTEGER CHECK(page_count>=0),created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS standard_doc_chunks(id INTEGER PRIMARY KEY,chunk_id TEXT NOT NULL UNIQUE,doc_id TEXT NOT NULL REFERENCES standard_documents(doc_id) ON DELETE CASCADE,page_number INTEGER CHECK(page_number>=1),locator TEXT NOT NULL,text TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE VIRTUAL TABLE IF NOT EXISTS standard_doc_chunks_fts USING fts5(text,locator,content='standard_doc_chunks',content_rowid='id');
+CREATE TRIGGER IF NOT EXISTS standard_doc_chunks_ai AFTER INSERT ON standard_doc_chunks BEGIN INSERT INTO standard_doc_chunks_fts(rowid,text,locator) VALUES(new.id,new.text,new.locator); END;
+CREATE TRIGGER IF NOT EXISTS standard_doc_chunks_ad AFTER DELETE ON standard_doc_chunks BEGIN INSERT INTO standard_doc_chunks_fts(standard_doc_chunks_fts,rowid,text,locator) VALUES('delete',old.id,old.text,old.locator); END;
+CREATE INDEX IF NOT EXISTS chat_sessions_scope ON chat_sessions(scope_type,run_id,updated_at);
+CREATE INDEX IF NOT EXISTS chat_messages_session ON chat_messages(session_id,created_at);
+CREATE INDEX IF NOT EXISTS standard_chunks_doc ON standard_doc_chunks(doc_id,page_number);

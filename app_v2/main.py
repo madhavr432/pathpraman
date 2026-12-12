@@ -10,20 +10,22 @@ Security defaults:
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
 
 from app_v2.auth import Principal, TokenAuthStore, VALID_ROLES
+from app_v2.chatbot import DPRChatbotService
 from app_v2.db import (
     DPRDatabase,
     EngineeringValidation,
@@ -35,7 +37,9 @@ from app_v2.db import (
     Tier,
     WORKSPACE_ROOT,
 )
+from dpr_database_v2.backend.app.db.pdf_io import read_pdf_info
 from dpr_database_v2.backend.app.db.raster_review import inspect_raster,review_raster,is_raster
+from dpr_database_v2.backend.app.db.standards_kb import list_standards_kb, search_standards_kb
 from app_v2.intake import MAX_UPLOAD_BYTES, UploadTooLargeError, store_uploaded_file
 from app_v2.pdf_export import render_findings_pdf
 from app_v2.pipeline import MasterPipeline, PipelineBusy
@@ -46,6 +50,7 @@ from app_v2.schemas import (
     BOQReviewRequest,
     PolygonReviewRequest,
     AnalyticalRowsRequest,
+    ChatAskRequest,
     CompletenessDecisionRequest,
     CostChecksRequest,
     CreateRunRequest,
@@ -165,7 +170,9 @@ class LocalSecurityMiddleware:
         req_path = scope.get("path", "")
         if scope.get("method") == "POST" and re.fullmatch(r"/api/runs/[^/]+/uploads/batch", req_path):
             body_limit = self.max_batch_upload_request_bytes
-        elif scope.get("method") == "POST" and re.fullmatch(r"/api/runs/[^/]+/uploads", req_path):
+        elif scope.get("method") == "POST" and (
+            re.fullmatch(r"/api/runs/[^/]+/uploads", req_path) or req_path == "/api/standards/index"
+        ):
             body_limit = self.max_upload_request_bytes
         else:
             body_limit = MAX_BODY_BYTES
@@ -452,6 +459,13 @@ def create_app(
             except ImportError:
                 app.state.docling = None
             app.state.pipeline = MasterPipeline(db, app.state.semantic, docling=app.state.docling, vlm_factory=vlm_factory)
+            llm_for_chat = vlm_factory(db) if vlm_factory else None
+            app.state.chatbot = DPRChatbotService(
+                db,
+                app.state.semantic,
+                llm_client=llm_for_chat,
+                pipeline=app.state.pipeline,
+            )
             app.state.jobs = BoundedJobManager(db)
             try:
                 yield
@@ -1553,6 +1567,140 @@ def create_app(
                 "Content-Disposition": f'attachment; filename="run_{safe_run_id}_findings.pdf"'
             },
         )
+
+    @app.post("/api/chat")
+    def chat_ask(
+        request: Request,
+        body: ChatAskRequest,
+        principal: Principal = Depends(any_role),
+    ) -> dict[str, Any]:
+        if body.run_id is not None:
+            authorize_run(principal, body.run_id)
+        try:
+            return request.app.state.chatbot.ask(
+                message=body.message,
+                run_id=body.run_id,
+                session_id=body.session_id,
+                language=body.language,
+            )
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/chat/sessions")
+    def list_chat_sessions(
+        run_id: str | None = None,
+        scope_type: Literal["home", "review"] | None = None,
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> list[dict[str, Any]]:
+        if run_id is not None:
+            authorize_run(principal, run_id)
+        try:
+            rows = db.list_chat_sessions(run_id=run_id, scope_type=scope_type)
+            if "*" in principal.run_ids:
+                return rows
+            return [
+                r
+                for r in rows
+                if r["run_id"] is None or principal.allows_run(r["run_id"])
+            ]
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/chat/sessions/{session_id}")
+    def get_chat_session_messages(
+        session_id: str,
+        limit: int = Query(default=100, ge=1, le=500),
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> dict[str, Any]:
+        try:
+            sess = db.get_chat_session(session_id)
+            if sess["run_id"] is not None:
+                authorize_run(principal, sess["run_id"])
+            return {
+                "session": sess,
+                "messages": db.list_chat_messages(session_id, limit=limit),
+            }
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/standards/kb")
+    def query_standards_kb(
+        q: str | None = Query(default=None, max_length=500),
+        body: Literal["IRC", "MoRTH", "NHAI", "Platform"] | None = None,
+        domain: str | None = Query(default=None, max_length=128),
+        top_k: int = Query(default=8, ge=1, le=20),
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> dict[str, Any]:
+        _ = principal
+        try:
+            if q and q.strip():
+                entries = search_standards_kb(q, body=body, domain=domain, top_k=top_k)
+                doc_hits = (
+                    db.search_standard_documents(
+                        q,
+                        body=body if body in ("IRC", "MoRTH", "NHAI") else None,
+                        top_k=min(5, top_k),
+                    )
+                    if body != "Platform"
+                    else []
+                )
+            else:
+                entries = list_standards_kb(body=body, domain=domain)[:top_k]
+                doc_hits = []
+            return {
+                "offline_only": True,
+                "entries": entries,
+                "uploaded_standard_hits": doc_hits,
+            }
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.post("/api/standards/index", status_code=201)
+    async def index_standard_pdf(
+        file: UploadFile = File(...),
+        body: Literal["IRC", "MoRTH", "NHAI", "Other"] = Form(...),
+        standard_title: str = Form(..., min_length=1, max_length=256),
+        edition: str = Form(..., min_length=1, max_length=64),
+        principal: Principal = Depends(admin_only),
+        db: DPRDatabase = Depends(get_db),
+    ) -> dict[str, Any]:
+        _ = principal
+        fname = (file.filename or "").strip()
+        if Path(fname).suffix.lower() != ".pdf":
+            raise HTTPException(status_code=400, detail="Only .pdf standard documents are supported")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = await file.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > resolved_max_upload:
+                raise HTTPException(status_code=413, detail="Uploaded file exceeds maximum allowed size")
+            chunks.append(chunk)
+        if total == 0:
+            raise HTTPException(status_code=400, detail="Empty upload is not permitted")
+        data = b"".join(chunks)
+        digest = hashlib.sha256(data).hexdigest()
+        try:
+            total_pages, _, page_texts = read_pdf_info(
+                data, extract_text=True, max_text_bytes=64 * 1024 * 1024
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=400, detail="Password-protected PDF is not supported") from exc
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+        if total_pages > 1500 or not any(str(t or "").strip() for t in page_texts):
+            raise HTTPException(status_code=400, detail="PDF has no extractable digital text or exceeds 1500 pages")
+        try:
+            return db.index_standard_document(body, standard_title, edition, digest, page_texts)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
 
     return app
 

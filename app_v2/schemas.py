@@ -271,3 +271,10 @@ class PolygonReviewRequest(BoundedModel):
     volume_basis: Literal["unadjusted_in_situ_geometric"] | None = None
     stated_cut_m3: float | None = Field(default=None, ge=0, le=1e12)
     stated_fill_m3: float | None = Field(default=None, ge=0, le=1e12)
+
+
+class ChatAskRequest(BoundedModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    run_id: str | None = Field(default=None, max_length=128)
+    session_id: str | None = Field(default=None, max_length=128)
+    language: Literal["en", "hi"] = "en"

@@ -396,15 +396,19 @@ class LocalOllamaVLMClient:
         prompt: str,
         model: str | None = None,
         images: list[bytes | str] | None = None,
+        temperature: float | None = None,
     ) -> dict[str, Any]:
         """Call local /api/generate with keep_alive=0 and num_ctx<=2048; fail gracefully offline."""
         resolved_model = model or (self.vlm_model if images else self.text_model)
+        options: dict[str, Any] = {"num_ctx": self.num_ctx}
+        if temperature is not None:
+            options["temperature"] = float(temperature)
         payload: dict[str, Any] = {
             "model": resolved_model,
             "prompt": prompt,
             "stream": False,
             "keep_alive": self.keep_alive,
-            "options": {"num_ctx": self.num_ctx},
+            "options": options,
         }
         if images:
             encoded: list[str] = []

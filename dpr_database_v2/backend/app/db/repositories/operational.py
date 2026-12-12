@@ -184,3 +184,76 @@ class OperationalRepository:
             return dict(run=run,file_count=len(fs),missing_blank_count=sum(c['effective_status'] in ('missing','blank') for c in cs),findings_by_severity=counts,pipeline_events=self.rows('SELECT * FROM pipeline_events WHERE run_id=? ORDER BY created_at,rowid',(run_id,)))
     def export_findings_json(self,run_id):
         with self.lock: return dict(run=self.get_run(run_id),findings=self.list_findings(run_id),officer_decisions=self.list_decisions(run_id),completeness=self.list_completeness(run_id),judgement_checklist=self.list_judgement(run_id),revalidation_queue=self.list_revalidation(run_id),revision_links=self.rows('SELECT * FROM revision_links WHERE run_id=? ORDER BY created_at',(run_id,)))
+    def create_chat_session(self,run_id=None,title='Officer Review Chat',language='en'):
+        if language not in ('en','hi'): raise ValueError('unsupported chat language')
+        if run_id is not None: self.get_run(run_id); scope='review'
+        else: scope='home'
+        clean_title=(title or '').strip()[:200] or ('Review Assistant' if scope=='review' else 'Home Standards Assistant')
+        sess_id=sid('CHAT',scope,run_id or 'global',uid()); t=now()
+        with self.lock,self.conn:
+            self.insert('chat_sessions',dict(session_id=sess_id,run_id=run_id,scope_type=scope,title=clean_title,language=language,created_at=t,updated_at=t))
+        return sess_id
+    def get_chat_session(self,session_id):
+        return self.one('SELECT * FROM chat_sessions WHERE session_id=?',(session_id,))
+    def list_chat_sessions(self,run_id=None,scope_type=None):
+        if scope_type is not None and scope_type not in ('home','review'): raise ValueError('invalid chat scope_type')
+        if run_id is not None:
+            self.get_run(run_id)
+            return self.rows('SELECT * FROM chat_sessions WHERE run_id=? ORDER BY updated_at DESC,rowid DESC',(run_id,))
+        if scope_type=='home':
+            return self.rows("SELECT * FROM chat_sessions WHERE scope_type='home' AND run_id IS NULL ORDER BY updated_at DESC,rowid DESC")
+        if scope_type=='review':
+            return self.rows("SELECT * FROM chat_sessions WHERE scope_type='review' ORDER BY updated_at DESC,rowid DESC")
+        return self.rows('SELECT * FROM chat_sessions ORDER BY updated_at DESC,rowid DESC')
+    def add_chat_message(self,session_id,role,content,*,citations=None,mode='grounded_llm',llm_status='not_used'):
+        if role not in ('user','assistant'): raise ValueError('invalid chat role')
+        if not isinstance(content,str) or not content.strip(): raise ValueError('chat message content required')
+        t=now(); mid=sid('MSG',session_id,uid())
+        with self.lock,self.conn:
+            sess=self.get_chat_session(session_id)
+            self.insert('chat_messages',dict(message_id=mid,session_id=session_id,run_id=sess['run_id'],role=role,content=content.strip(),citations_json=js(list(citations or [])),mode=mode or 'grounded_llm',llm_status=llm_status or 'not_used',created_at=t))
+            self.conn.execute('UPDATE chat_sessions SET updated_at=? WHERE session_id=?',(t,session_id))
+        return mid
+    def list_chat_messages(self,session_id,*,limit=100):
+        with self.lock:
+            self.get_chat_session(session_id)
+            cap=max(1,min(int(limit),500))
+            items=self.rows('SELECT * FROM chat_messages WHERE session_id=? ORDER BY created_at ASC,rowid ASC LIMIT ?',(session_id,cap))
+            for item in items:
+                try: item['citations']=json.loads(item.get('citations_json') or '[]')
+                except Exception: item['citations']=[]
+            return items
+    def index_standard_document(self,body,standard_title,edition,sha256,pages_texts):
+        if body not in ('IRC','MoRTH','NHAI','Other'): raise ValueError('invalid standard body')
+        if not isinstance(standard_title,str) or not standard_title.strip(): raise ValueError('standard_title required')
+        if not isinstance(edition,str) or not edition.strip(): raise ValueError('edition required')
+        digest=str(sha256 or '').strip().lower()
+        if not re.fullmatch(r'[a-f0-9]{64}',digest): raise ValueError('valid sha256 required')
+        doc_id=sid('STD',body,digest); t=now(); chunks_inserted=0
+        with self.lock,self.conn:
+            existing=self.rows('SELECT * FROM standard_documents WHERE sha256=?',(digest,))
+            if existing:
+                old_id=existing[0]['doc_id']
+                cnt=self.rows('SELECT COUNT(*) AS n FROM standard_doc_chunks WHERE doc_id=?',(old_id,))[0]['n']
+                return dict(doc_id=old_id,status='existing',chunk_count=cnt)
+            self.insert('standard_documents',dict(doc_id=doc_id,body=body,standard_title=standard_title.strip(),edition=edition.strip(),sha256=digest,page_count=len(pages_texts),created_at=t))
+            for page_no,text in enumerate(pages_texts,1):
+                clean=' '.join(str(text or '').split())
+                if not clean: continue
+                for idx in range(0,len(clean),1200):
+                    snippet=clean[idx:idx+1200]
+                    cid=sid('SCHK',doc_id,page_no,idx)
+                    self.insert('standard_doc_chunks',dict(chunk_id=cid,doc_id=doc_id,page_number=page_no,locator=f"{standard_title.strip()} ({edition.strip()}): page {page_no}",text=snippet,created_at=t))
+                    chunks_inserted+=1
+        return dict(doc_id=doc_id,status='indexed',chunk_count=chunks_inserted)
+    def search_standard_documents(self,query,*,body=None,top_k=5):
+        if not isinstance(query,str) or not query.strip(): return []
+        words=list(dict.fromkeys(re.findall(r'[^\W_]+',query.casefold())))[:32]
+        if not words: return []
+        match=' OR '.join(f'"{w}"' for w in words); cap=max(1,min(int(top_k),20))
+        sql='SELECT c.chunk_id,c.doc_id,c.page_number,c.locator,c.text,d.body,d.standard_title,d.edition,bm25(standard_doc_chunks_fts) AS rank FROM standard_doc_chunks_fts f JOIN standard_doc_chunks c ON c.id=f.rowid JOIN standard_documents d ON d.doc_id=c.doc_id WHERE standard_doc_chunks_fts MATCH ?'
+        args=[match]
+        if body is not None:
+            sql+=' AND d.body=?'; args.append(body)
+        sql+=' ORDER BY rank,c.id LIMIT ?'; args.append(cap)
+        return self.rows(sql,args)
