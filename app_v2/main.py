@@ -24,7 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
 
-from app_v2.auth import Principal, TokenAuthStore, VALID_ROLES
+from app_v2.auth import Principal, TokenAuthStore, UserAccountStore, VALID_ROLES
 from app_v2.chatbot import DPRChatbotService
 from app_v2.db import (
     DPRDatabase,
@@ -48,6 +48,8 @@ from app_v2.job_guard import BoundedJobManager, JobConflictError, JobQueueFullEr
 from app_v2.rate_limit import AuthRateLimiter
 from app_v2.schemas import (
     AddRequirementRequest,
+    AuthLoginRequest,
+    AuthSignupRequest,
     BOQReviewRequest,
     PolygonReviewRequest,
     AnalyticalRowsRequest,
@@ -444,6 +446,7 @@ def create_app(
         with DPRDatabase(resolved_data_dir, engine=resolved_engine) as db:
             app.state.db = db
             app.state.auth_store = auth_store
+            app.state.user_store = UserAccountStore(resolved_data_dir / "users.json")
             app.state.sso_verifier = sso_verifier
             app.state.auth_rate_limiter = resolved_limiter
             app.state.tls_config = resolved_tls
@@ -503,6 +506,43 @@ def create_app(
     writer_role = require_roles("admin", "ingestion", "service")
     reviewer_role = require_roles("admin", "reviewer")
     admin_only = require_roles("admin")
+
+    @app.post("/api/auth/signup", status_code=201)
+    def auth_signup(body: AuthSignupRequest, request: Request) -> dict[str, Any]:
+        request.app.state.auth_rate_limiter.enforce(request)
+        try:
+            user = request.app.state.user_store.register_user(
+                email=body.email,
+                password=body.password,
+                full_name=body.full_name,
+                role="admin",
+            )
+            token = request.app.state.auth_store.issue_token(
+                principal_id=user["email"],
+                role=user["role"],
+                run_ids=("*",),
+            )
+        except FileExistsError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"access_token": token, "token_type": "bearer", "user": user}
+
+    @app.post("/api/auth/login")
+    def auth_login(body: AuthLoginRequest, request: Request) -> dict[str, Any]:
+        request.app.state.auth_rate_limiter.enforce(request)
+        user = request.app.state.user_store.authenticate(
+            email=body.email,
+            password=body.password,
+        )
+        if user is None:
+            raise HTTPException(status_code=401, detail="Invalid email or password")
+        token = request.app.state.auth_store.issue_token(
+            principal_id=user["email"],
+            role=user["role"],
+            run_ids=("*",),
+        )
+        return {"access_token": token, "token_type": "bearer", "user": user}
 
     def execute_pipeline(pipeline,run_id,req):
         return pipeline.run(run_id,file_ids=req.file_ids,ocr=req.ocr,semantic=req.semantic,

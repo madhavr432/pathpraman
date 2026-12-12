@@ -228,17 +228,6 @@ export const SignInPage: React.FC<SignInPageProps> = ({ onNavigate, onLoginSucce
                 <span>{loading ? 'Signing In...' : 'Secure Sign In'}</span>
               </button>
             </form>
-
-            <footer className="pt-3 border-t border-outline-variant flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[13px] text-on-surface-variant">Need an engineering reviewer account?</span>
-              <button
-                type="button"
-                onClick={() => onNavigate('register')}
-                className="text-[13px] font-semibold text-secondary hover:underline cursor-pointer"
-              >
-                Request Access
-              </button>
-            </footer>
           </section>
         </div>
 

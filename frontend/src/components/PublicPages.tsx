@@ -78,10 +78,10 @@ export const PublicLandingPage: React.FC<PublicPageProps> = ({ onNavigate }) => 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => onNavigate('login')}
+                onClick={() => onNavigate('how-it-works')}
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-sm bg-secondary text-on-secondary hover:bg-primary-navy-soft border border-on-primary/20 text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
               >
-                <span>Access Platform</span>
+                <span>How It Works</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
               <button

@@ -10,7 +10,9 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -91,9 +93,43 @@ class TokenAuthStore:
 
     def __init__(self, auth_file: str | Path | None) -> None:
         self._path = Path(auth_file) if auth_file else None
+        self._lock = threading.Lock()
         self._records: dict[str, dict] = {}
         self._load_error: str | None = None
         self.reload()
+
+    def issue_token(
+        self,
+        *,
+        principal_id: str,
+        role: str = "admin",
+        run_ids: Iterable[str] = ("*",),
+    ) -> str:
+        """Create, persist, and activate a new bearer token for a principal."""
+        if self._path is None:
+            raise RuntimeError("Token auth store has no backing file")
+        record, plaintext = create_token_record(
+            principal_id=principal_id,
+            role=role,
+            run_ids=run_ids,
+        )
+        with self._lock:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            tokens: list[dict] = []
+            if self._path.is_file():
+                try:
+                    raw = json.loads(self._path.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict) and isinstance(raw.get("tokens"), list):
+                        tokens = list(raw["tokens"])
+                except (OSError, json.JSONDecodeError):
+                    tokens = []
+            tokens.append(record)
+            self._path.write_text(
+                json.dumps({"tokens": tokens}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            self.reload()
+        return plaintext
 
     def reload(self) -> None:
         self._records = {}
@@ -175,3 +211,94 @@ class TokenAuthStore:
             token_id=rec["token_id"],
             is_demo=False,
         )
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class UserAccountStore:
+    """File-backed email + scrypt-password user store for local Sign Up / Sign In."""
+
+    def __init__(self, users_file: str | Path) -> None:
+        self._path = Path(users_file)
+        self._lock = threading.Lock()
+
+    def _read_users(self) -> dict[str, dict]:
+        if not self._path.is_file():
+            return {}
+        try:
+            raw = json.loads(self._path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        users = raw.get("users") if isinstance(raw, dict) else None
+        if not isinstance(users, dict):
+            return {}
+        return dict(users)
+
+    def _write_users(self, users: dict[str, dict]) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.write_text(
+            json.dumps({"users": users}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def register_user(
+        self,
+        *,
+        email: str,
+        password: str,
+        full_name: str = "",
+        role: str = "admin",
+    ) -> dict[str, str]:
+        normalized_email = email.strip().lower()
+        if not _EMAIL_RE.match(normalized_email):
+            raise ValueError("Enter a valid email address.")
+        if len(password) < 8:
+            raise ValueError("Password must be at least 8 characters.")
+        if role not in VALID_ROLES:
+            raise ValueError(f"Unsupported role: {role}")
+
+        salt = secrets.token_bytes(16)
+        digest = _hash_secret(password, salt)
+        with self._lock:
+            users = self._read_users()
+            if normalized_email in users:
+                raise FileExistsError("An account with this email already exists.")
+            users[normalized_email] = {
+                "email": normalized_email,
+                "full_name": full_name.strip(),
+                "role": role,
+                "salt_b64": base64.b64encode(salt).decode("ascii"),
+                "hash_b64": base64.b64encode(digest).decode("ascii"),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            self._write_users(users)
+        return {
+            "email": normalized_email,
+            "full_name": full_name.strip(),
+            "role": role,
+        }
+
+    def authenticate(self, *, email: str, password: str) -> dict[str, str] | None:
+        normalized_email = email.strip().lower()
+        if not normalized_email or not password:
+            return None
+        with self._lock:
+            users = self._read_users()
+        rec = users.get(normalized_email)
+        if not isinstance(rec, dict):
+            _hash_secret(password, b"\x00" * 16)
+            return None
+        try:
+            salt = base64.b64decode(str(rec.get("salt_b64", "")).encode("ascii"), validate=True)
+            expected = base64.b64decode(str(rec.get("hash_b64", "")).encode("ascii"), validate=True)
+        except Exception:
+            return None
+        candidate = _hash_secret(password, salt)
+        if not hmac.compare_digest(candidate, expected):
+            return None
+        return {
+            "email": str(rec.get("email", normalized_email)),
+            "full_name": str(rec.get("full_name", "")),
+            "role": str(rec.get("role", "admin")),
+        }

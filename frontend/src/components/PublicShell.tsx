@@ -1,14 +1,22 @@
 import React from 'react';
-import { Info, Route as RoadIcon, Menu, X } from 'lucide-react';
+import { Route as RoadIcon, Menu, X } from 'lucide-react';
 import type { AppRoute } from '../constants/assets';
 
 interface PublicShellProps {
   currentRoute: AppRoute;
   onNavigate: (route: AppRoute) => void;
+  signedInName?: string | null;
+  onSignOut?: () => void;
   children: React.ReactNode;
 }
 
-export const PublicShell: React.FC<PublicShellProps> = ({ currentRoute, onNavigate, children }) => {
+export const PublicShell: React.FC<PublicShellProps> = ({
+  currentRoute,
+  onNavigate,
+  signedInName,
+  onSignOut,
+  children,
+}) => {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
 
   const navItems: Array<{ label: string; route: AppRoute }> = [
@@ -21,19 +29,6 @@ export const PublicShell: React.FC<PublicShellProps> = ({ currentRoute, onNaviga
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-on-surface antialiased">
-      {/* Institutional Prototype Notice Bar */}
-      <div className="bg-primary-navy-soft text-on-primary-navy-soft border-b border-primary">
-        <div className="max-w-[1440px] mx-auto px-6 py-1.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Info className="w-3.5 h-3.5 text-warning-container shrink-0" aria-hidden="true" />
-            <span className="text-[11px] font-semibold tracking-[0.3px]">
-              Hackathon Prototype — Not an Official NHAI Service.
-            </span>
-          </div>
-          <span className="text-[13px] text-primary-container">NHAI Innovation Hackathon 8.0</span>
-        </div>
-      </div>
-
       {/* Public Navigation Bar (3-Zone Top Bar Contract) */}
       <header className="bg-surface border-b border-outline-variant sticky top-0 z-30">
         <div className="max-w-[1440px] mx-auto px-6 py-3 flex items-center justify-between gap-8">
@@ -72,20 +67,28 @@ export const PublicShell: React.FC<PublicShellProps> = ({ currentRoute, onNaviga
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigate('login')}
-              className="hidden sm:inline-flex items-center justify-center px-4 py-2 rounded-sm bg-surface text-primary border border-outline-variant hover:bg-surface-container-low text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('register')}
-              className="inline-flex items-center justify-center px-4 py-2 rounded-sm bg-primary text-on-primary hover:bg-primary-navy-soft text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-            >
-              Request Access
-            </button>
+            {signedInName ? (
+              <>
+                <span className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-sm bg-surface-container-low border border-outline-variant text-[12px] font-medium text-primary">
+                  {signedInName}
+                </span>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="hidden sm:inline-flex items-center justify-center px-4 py-2 rounded-sm bg-primary text-on-primary hover:bg-primary-navy-soft text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  Sign Out
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigate('login')}
+                className="hidden sm:inline-flex items-center justify-center px-4 py-2 rounded-sm bg-primary text-on-primary hover:bg-primary-navy-soft text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                Sign In
+              </button>
+            )}
             <button
               type="button"
               aria-label="Toggle navigation menu"
@@ -114,16 +117,29 @@ export const PublicShell: React.FC<PublicShellProps> = ({ currentRoute, onNaviga
                 {item.label}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() => {
-                onNavigate('login');
-                setMobileMenuOpen(false);
-              }}
-              className="text-left py-1.5 text-[14px] font-semibold text-secondary cursor-pointer sm:hidden"
-            >
-              Sign In
-            </button>
+            {signedInName ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onSignOut?.();
+                  setMobileMenuOpen(false);
+                }}
+                className="text-left py-1.5 text-[14px] font-semibold text-secondary cursor-pointer sm:hidden"
+              >
+                Sign Out ({signedInName})
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('login');
+                  setMobileMenuOpen(false);
+                }}
+                className="text-left py-1.5 text-[14px] font-semibold text-secondary cursor-pointer sm:hidden"
+              >
+                Sign In
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -162,9 +178,6 @@ export const PublicShell: React.FC<PublicShellProps> = ({ currentRoute, onNaviga
             </span>
             <button type="button" onClick={() => onNavigate('login')} className="text-left text-[13px] text-on-primary hover:underline cursor-pointer">
               Reviewer Sign In
-            </button>
-            <button type="button" onClick={() => onNavigate('register')} className="text-left text-[13px] text-on-primary hover:underline cursor-pointer">
-              Request Access
             </button>
             <button type="button" onClick={() => onNavigate('system-states')} className="text-left text-[13px] text-on-primary hover:underline cursor-pointer">
               System Boundary States
