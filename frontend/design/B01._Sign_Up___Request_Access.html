@@ -1,0 +1,284 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PATHPRAMAN — Request Access</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="6cb60b1031bb455a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#102D49',
+        'on-primary': '#FFFFFF',
+        'primary-navy-soft': '#183B58',
+        'on-primary-navy-soft': '#FFFFFF',
+        'primary-container': '#EAF1FF',
+        'on-primary-container': '#102D49',
+        'secondary': '#246CA7',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#E9F1FF',
+        'on-secondary-container': '#102D49',
+        'background': '#F1F5F9',
+        'on-background': '#0F172A',
+        'surface': '#FFFFFF',
+        'on-surface': '#0F172A',
+        'surface-container-low': '#F8FAFC',
+        'on-surface-container-low': '#0F172A',
+        'surface-container': '#E2E8F0',
+        'on-surface-container': '#0F172A',
+        'on-surface-variant': '#475569',
+        'muted': '#64748B',
+        'outline': '#64748B',
+        'outline-variant': '#D9E2EB',
+        'success': '#267A55',
+        'on-success': '#FFFFFF',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#7F1D1D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <div class="min-h-screen grid grid-cols-1 lg:grid-cols-12">
+
+    <!-- Left Section: Institutional Context -->
+    <aside class="lg:col-span-5 bg-primary text-on-primary relative overflow-hidden flex flex-col justify-between p-gutter-xl lg:p-12 min-h-[320px]">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDrQQnSOkgZG_W1e1hwAEcdMBkqVnR3ninL20zhXIPaja0P72zFv_jjtlyPbvDV5JQCnjYeYo0wf1fOhjmjdL7TaAwz15652YQ1v-UYJHbUrMVVYcFSlPebPyECEIItn_K7ThPykBnMBSM6us1IWuOJDdrDcT9P633L7sQi4Yrv276GmYqZl7NUqFW3SU6A6uU3wBfjoD0z3bG-merv7WNhkWVVUXOMt77YFaQ0QKp6wrI9o5tkng453n3KGQ0B4g" alt="Aerial view of a divided national highway corridor and bridge structure" class="absolute inset-0 w-full h-full object-cover opacity-25" data-stitch-original-src="d35f2a3ffe8feb22===../../images/highway_corridor_auth.jpg">
+      <div class="absolute inset-0 bg-primary/85"></div>
+
+      <div class="relative flex items-center gap-gutter-md">
+        <div class="w-10 h-10 rounded-sm bg-secondary flex items-center justify-center border border-on-primary/20">
+          <span class="material-symbols-outlined text-headline-md text-on-secondary" aria-hidden="true">add_road</span>
+        </div>
+        <div class="flex flex-col">
+          <span class="font-headline text-headline-md text-on-primary tracking-tight" data-design-text-token="headline-md">PATHPRAMAN</span>
+          <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">NHAI Innovation Hackathon 8.0</span>
+        </div>
+      </div>
+
+      <div class="relative flex flex-col gap-gutter-md my-gutter-xl max-w-md">
+        <span class="font-mono text-mono-sm text-primary-container uppercase" data-design-text-token="mono-sm">Account Onboarding</span>
+        <h1 class="font-display text-display-md-mobile md:text-display-md text-on-primary text-balance" data-design-text-token="display-md">
+          Request Reviewer Access
+        </h1>
+        <p class="font-body text-body-md text-primary-container text-pretty" data-design-text-token="body-md">
+          Submit your engineering credentials and organizational role. Privileged reviewer and administrator permissions require backend administrator approval before activation.
+        </p>
+
+        <div class="p-gutter-md rounded-sm bg-primary-navy-soft border border-on-primary/20 flex items-start gap-gutter-sm">
+          <span class="material-symbols-outlined text-title-md text-primary-container" aria-hidden="true">admin_panel_settings</span>
+          <p class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">
+            Users cannot self-assign privileged roles. Requested roles are verified against the institutional directory.
+          </p>
+        </div>
+      </div>
+
+      <div class="relative flex items-center gap-gutter-sm pt-gutter-md border-t border-on-primary/15">
+        <span class="material-symbols-outlined text-body-md text-warning-container" aria-hidden="true">info</span>
+        <span class="font-label text-label-sm text-primary-container" data-design-text-token="label-sm">
+          Hackathon Prototype — Not an Official NHAI Service.
+        </span>
+      </div>
+    </aside>
+
+    <!-- Right Section: Multi-Step Registration Form -->
+    <main class="lg:col-span-7 flex flex-col justify-between p-gutter-xl lg:p-12 bg-background">
+      <div class="flex items-center justify-between">
+        <a href="#login" class="inline-flex items-center gap-gutter-xs font-label text-label-lg text-secondary hover:underline">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+          <span data-design-text-token="label-lg">Back to Sign In</span>
+        </a>
+        <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">/register</span>
+      </div>
+
+      <div class="w-full max-w-2xl mx-auto my-auto py-gutter-lg">
+        <section class="bg-surface border border-outline-variant rounded p-gutter-xl flex flex-col gap-gutter-lg">
+
+          <!-- Stepper Header -->
+          <div class="grid grid-cols-4 gap-gutter-sm border-b border-outline-variant pb-gutter-md">
+            <button type="button" data-step-btn="1" class="text-left pb-gutter-xs border-b-2 border-secondary text-primary font-label text-label-sm cursor-pointer">
+              1. Personal Info
+            </button>
+            <button type="button" data-step-btn="2" class="text-left pb-gutter-xs border-b-2 border-transparent text-on-surface-variant font-label text-label-sm cursor-pointer">
+              2. Professional
+            </button>
+            <button type="button" data-step-btn="3" class="text-left pb-gutter-xs border-b-2 border-transparent text-on-surface-variant font-label text-label-sm cursor-pointer">
+              3. Security
+            </button>
+            <button type="button" data-step-btn="4" class="text-left pb-gutter-xs border-b-2 border-transparent text-on-surface-variant font-label text-label-sm cursor-pointer">
+              4. Verification
+            </button>
+          </div>
+
+          <form class="flex flex-col gap-gutter-lg">
+            <!-- Step 1: Personal Information -->
+            <div data-step-panel="1" class="flex flex-col gap-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Personal Information</h2>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Provide your official name and institutional email address.</p>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                <div class="flex flex-col gap-gutter-xs sm:col-span-2">
+                  <label for="full-name" class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Full name</label>
+                  <input id="full-name" type="text" required placeholder="e.g., Rajeshwar Deshmukh" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface placeholder:text-muted focus:border-secondary focus:ring-1 focus:ring-secondary">
+                </div>
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="email" class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Official email address</label>
+                  <input id="email" type="email" required placeholder="r.deshmukh@highway-consult.org" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface placeholder:text-muted focus:border-secondary focus:ring-1 focus:ring-secondary">
+                </div>
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="phone" class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Phone number (optional)</label>
+                  <input id="phone" type="tel" placeholder="+91 98XXX XXXXX" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface placeholder:text-muted focus:border-secondary focus:ring-1 focus:ring-secondary">
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 2: Professional Information (shown in preview below for full visibility) -->
+            <div data-step-panel="2" class="flex flex-col gap-gutter-md pt-gutter-md border-t border-outline-variant">
+              <div class="flex flex-col gap-gutter-xs">
+                <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Professional &amp; Role Details</h2>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Requested roles are subject to administrator verification.</p>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="organization" class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Organization</label>
+                  <input id="organization" type="text" placeholder="e.g., Central Highway Design Unit" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface placeholder:text-muted focus:border-secondary focus:ring-1 focus:ring-secondary">
+                </div>
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="designation" class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Designation</label>
+                  <input id="designation" type="text" placeholder="e.g., Senior Highway Engineer" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface placeholder:text-muted focus:border-secondary focus:ring-1 focus:ring-secondary">
+                </div>
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="department" class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Department / Division</label>
+                  <input id="department" type="text" placeholder="e.g., Alignment &amp; GIS Cell" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface placeholder:text-muted focus:border-secondary focus:ring-1 focus:ring-secondary">
+                </div>
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="requested-role" class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Requested account role</label>
+                  <select id="requested-role" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface focus:border-secondary focus:ring-1 focus:ring-secondary">
+                    <option value="highway_engineer">Highway Engineer</option>
+                    <option value="dpr_consultant">DPR Consultant</option>
+                    <option value="technical_reviewer">Technical Reviewer</option>
+                    <option value="project_officer">Project Officer</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 3: Account Security -->
+            <div data-step-panel="3" class="flex flex-col gap-gutter-md pt-gutter-md border-t border-outline-variant">
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Account Security</h2>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="reg-password" class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Password</label>
+                  <input id="reg-password" type="password" placeholder="Minimum 12 characters" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface placeholder:text-muted focus:border-secondary focus:ring-1 focus:ring-secondary">
+                </div>
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="reg-confirm" class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Confirm password</label>
+                  <input id="reg-confirm" type="password" placeholder="Re-enter password" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface placeholder:text-muted focus:border-secondary focus:ring-1 focus:ring-secondary">
+                </div>
+              </div>
+              <label class="inline-flex items-start gap-gutter-sm cursor-pointer">
+                <input type="checkbox" class="mt-0.5 rounded-sm border-outline text-primary focus:ring-secondary">
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+                  I accept the PATHPRAMAN Privacy Policy and Terms of Use, and acknowledge this is a hackathon prototype.
+                </span>
+              </label>
+            </div>
+
+            <!-- Submit Row -->
+            <div class="pt-gutter-md border-t border-outline-variant flex flex-wrap items-center justify-between gap-gutter-md">
+              <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+                Approval status will be sent via email.
+              </span>
+              <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-sm bg-primary text-on-primary hover:bg-primary-navy-soft font-label text-label-lg transition-colors duration-state-change cursor-pointer">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">how_to_reg</span>
+                <span data-design-text-token="label-lg">Submit Access Request</span>
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <footer class="flex flex-wrap items-center justify-between gap-gutter-sm text-on-surface-variant">
+        <span class="font-body text-body-sm" data-design-text-token="body-sm">Backend administrator approval required for reviewer privileges.</span>
+        <span class="font-body text-body-sm" data-design-text-token="body-sm">PATHPRAMAN • NHAI Hackathon 8.0</span>
+      </footer>
+    </main>
+
+  </div>
+
+
+</body></html>

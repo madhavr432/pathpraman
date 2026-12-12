@@ -1,0 +1,283 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How It Works — PATHPRAMAN</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="6cb60b1031bb455a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#102D49',
+        'on-primary': '#FFFFFF',
+        'primary-navy-soft': '#183B58',
+        'on-primary-navy-soft': '#FFFFFF',
+        'primary-container': '#EAF1FF',
+        'on-primary-container': '#102D49',
+        'secondary': '#246CA7',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#E9F1FF',
+        'on-secondary-container': '#102D49',
+        'background': '#F1F5F9',
+        'on-background': '#0F172A',
+        'surface': '#FFFFFF',
+        'on-surface': '#0F172A',
+        'surface-container-low': '#F8FAFC',
+        'on-surface-container-low': '#0F172A',
+        'surface-container': '#E2E8F0',
+        'on-surface-container': '#0F172A',
+        'on-surface-variant': '#475569',
+        'muted': '#64748B',
+        'outline': '#64748B',
+        'outline-variant': '#D9E2EB',
+        'success': '#267A55',
+        'on-success': '#FFFFFF',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#7F1D1D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col">
+
+    <!-- Institutional Prototype Notice Bar -->
+    <div class="bg-primary-navy-soft text-on-primary-navy-soft border-b border-primary">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-body-md text-warning-container" aria-hidden="true">info</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">
+            Hackathon Prototype — Not an Official NHAI Service.
+          </span>
+        </div>
+        <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">
+          NHAI Innovation Hackathon 8.0
+        </span>
+      </div>
+    </div>
+
+    <!-- Public Navigation Bar -->
+    <header class="bg-surface border-b border-outline-variant sticky top-0 z-30">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-lg">
+        <a href="#home" class="flex items-center gap-gutter-md">
+          <div class="w-9 h-9 rounded-sm bg-primary flex items-center justify-center">
+            <span class="material-symbols-outlined text-headline-md text-on-primary" aria-hidden="true">add_road</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-headline-md text-primary tracking-tight" data-design-text-token="headline-md">PATHPRAMAN</span>
+            <span class="font-body text-body-sm text-on-surface-variant hidden sm:inline" data-design-text-token="body-sm">Highway DPR Intelligence</span>
+          </div>
+        </a>
+
+        <nav aria-label="Primary public navigation" class="hidden lg:flex items-center gap-gutter-xl">
+          <a href="#home" class="font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change" data-design-text-token="label-lg">Home</a>
+          <a href="#about" class="font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change" data-design-text-token="label-lg">About</a>
+          <a href="#capabilities" class="font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change" data-design-text-token="label-lg">Capabilities</a>
+          <a href="#how-it-works" aria-current="page" class="font-label text-label-lg text-primary border-b-2 border-secondary pb-gutter-xs" data-design-text-token="label-lg">How It Works</a>
+          <a href="#technology" class="font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change" data-design-text-token="label-lg">Technology</a>
+          <a href="#contact" class="font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change" data-design-text-token="label-lg">Contact</a>
+        </nav>
+
+        <div class="flex items-center gap-gutter-sm">
+          <a href="#login" class="inline-flex items-center justify-center px-gutter-lg py-gutter-sm rounded-sm bg-surface text-primary border border-outline-variant hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">Sign In</span>
+          </a>
+          <a href="#register" class="inline-flex items-center justify-center px-gutter-lg py-gutter-sm rounded-sm bg-primary text-on-primary hover:bg-primary-navy-soft font-label text-label-lg transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">Request Access</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-page-margin py-section flex flex-col gap-gutter-xl">
+      <section class="flex flex-col gap-gutter-xs max-w-3xl">
+        <span class="font-mono text-mono-sm text-secondary uppercase" data-design-text-token="mono-sm">A03 • End-to-End DPR Review Lifecycle</span>
+        <h1 class="font-display text-display-md-mobile md:text-display-md text-on-surface" data-design-text-token="display-md">
+          How PATHPRAMAN Works
+        </h1>
+        <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+          Follow the eight-stage operational workflow from highway project creation to verified audit report export.
+        </p>
+      </section>
+
+      <!-- 8-Stage Lifecycle Grid -->
+      <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
+        <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span class="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">create_new_folder</span>
+            <span class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">Stage 1</span>
+          </div>
+          <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Create Highway Project</h2>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Define NH corridor, package ID, chainage bounds, and assigned review team.</p>
+        </article>
+
+        <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span class="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">upload_file</span>
+            <span class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">Stage 2</span>
+          </div>
+          <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Upload DPR Documents</h2>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Ingest PDF volumes, XLSX BOQ schedules, PPTX decks, and KML/KMZ alignments.</p>
+        </article>
+
+        <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span class="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">text_snippet</span>
+            <span class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">Stage 3</span>
+          </div>
+          <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Extract Information</h2>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Parse text, tables, coordinates, and quantities while preserving source locators.</p>
+        </article>
+
+        <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span class="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">engineering</span>
+            <span class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">Stage 4</span>
+          </div>
+          <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Perform Engineering Checks</h2>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Evaluate road length, gradient, earthwork, and BOQ arithmetic against tolerances.</p>
+        </article>
+
+        <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span class="material-symbols-outlined text-error text-headline-md" aria-hidden="true">difference</span>
+            <span class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">Stage 5</span>
+          </div>
+          <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Identify Inconsistencies</h2>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Surface cross-document mismatches and GIS alignment deviations as candidate items.</p>
+        </article>
+
+        <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">find_in_page</span>
+            <span class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">Stage 6</span>
+          </div>
+          <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Investigate Source Evidence</h2>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Jump directly to the cited PDF page, Excel cell, or KML coordinate on the map.</p>
+        </article>
+
+        <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span class="material-symbols-outlined text-warning text-headline-md" aria-hidden="true">person_check</span>
+            <span class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">Stage 7</span>
+          </div>
+          <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Record Reviewer Decisions</h2>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Confirm discrepancies, dismiss false positives, or request consultant clarification.</p>
+        </article>
+
+        <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span class="material-symbols-outlined text-success text-headline-md" aria-hidden="true">picture_as_pdf</span>
+            <span class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">Stage 8</span>
+          </div>
+          <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Generate Audit Report</h2>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Export structured PDF and JSON review reports with coverage and limitations.</p>
+        </article>
+      </section>
+
+      <!-- Callout Strip -->
+      <section class="bg-primary-container border border-outline-variant rounded p-gutter-xl flex flex-wrap items-center justify-between gap-gutter-lg">
+        <div class="flex flex-col gap-gutter-xs max-w-2xl">
+          <h2 class="font-headline text-headline-md text-on-primary-container" data-design-text-token="headline-md">
+            Ready to inspect a DPR package?
+          </h2>
+          <p class="font-body text-body-md text-on-primary-container" data-design-text-token="body-md">
+            Sign in with your reviewer account to open the four-tab engineering workbench.
+          </p>
+        </div>
+        <a href="#login" class="inline-flex items-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-sm bg-primary text-on-primary hover:bg-primary-navy-soft font-label text-label-lg transition-colors duration-state-change">
+          <span data-design-text-token="label-lg">Sign In to Workbench</span>
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_forward</span>
+        </a>
+      </section>
+    </main>
+
+    <!-- Institutional Footer -->
+    <footer class="bg-primary text-on-primary mt-auto">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">
+          PATHPRAMAN • Hackathon Prototype — Not an Official NHAI Service.
+        </span>
+        <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">
+          NHAI Innovation Hackathon 8.0
+        </span>
+      </div>
+    </footer>
+
+  </div>
+
+
+</body></html>

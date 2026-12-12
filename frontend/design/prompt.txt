@@ -1,0 +1,1 @@
+PATHPRAMAN is an AI-powered highway DPR review and validation platform for NHAI Hackathon 8.0, combining document intelligence, GIS analysis, engineering verification and evidence-based audit reporting within a professional, government-grade interface. You can hotlink images from the html

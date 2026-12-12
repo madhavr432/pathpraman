@@ -1,0 +1,337 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PATHPRAMAN — Observation Review Centre</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="6cb60b1031bb455a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#102D49',
+        'on-primary': '#FFFFFF',
+        'primary-navy-soft': '#183B58',
+        'on-primary-navy-soft': '#FFFFFF',
+        'primary-container': '#EAF1FF',
+        'on-primary-container': '#102D49',
+        'secondary': '#246CA7',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#E9F1FF',
+        'on-secondary-container': '#102D49',
+        'background': '#F1F5F9',
+        'on-background': '#0F172A',
+        'surface': '#FFFFFF',
+        'on-surface': '#0F172A',
+        'surface-container-low': '#F8FAFC',
+        'on-surface-container-low': '#0F172A',
+        'surface-container': '#E2E8F0',
+        'on-surface-container': '#0F172A',
+        'on-surface-variant': '#475569',
+        'muted': '#64748B',
+        'outline': '#64748B',
+        'outline-variant': '#D9E2EB',
+        'success': '#267A55',
+        'on-success': '#FFFFFF',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#7F1D1D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col">
+
+    <!-- Institutional Prototype Notice Bar -->
+    <div class="bg-primary-navy-soft text-on-primary-navy-soft border-b border-primary">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-body-md text-warning-container" aria-hidden="true">info</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Hackathon Prototype — Not an Official NHAI Service.</span>
+        </div>
+        <div class="flex items-center gap-gutter-lg">
+          <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">NHAI Innovation Hackathon 8.0</span>
+          <span class="font-mono text-mono-sm text-primary-container" data-design-text-token="mono-sm">v0.8.4-rc</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Primary Institutional Header -->
+    <header class="bg-primary text-on-primary border-b border-primary-navy-soft">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-lg">
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-9 h-9 rounded-sm bg-secondary flex items-center justify-center border border-on-primary/20">
+            <span class="material-symbols-outlined text-headline-md text-on-secondary" aria-hidden="true">add_road</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-headline-md tracking-tight text-on-primary" data-design-text-token="headline-md">PATHPRAMAN</span>
+            <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">Intelligent Highway DPR Review and Validation System</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-gutter-md">
+          <div class="hidden sm:flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-sm bg-primary-navy-soft border border-on-primary/15">
+            <span class="material-symbols-outlined text-title-md text-primary-container" aria-hidden="true">badge</span>
+            <div class="flex flex-col">
+              <span class="font-label text-label-sm text-on-primary" data-design-text-token="label-sm">R. Deshmukh</span>
+              <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">Lead Reviewer</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Four-Tab Workbench Navigation (Tab 3 Active) -->
+      <nav aria-label="Workbench navigation" class="bg-surface border-b border-outline-variant text-on-surface">
+        <div class="max-w-[1440px] mx-auto px-page-margin">
+          <div role="tablist" aria-label="Primary sections" class="flex items-center gap-gutter-xl overflow-x-auto">
+            <a href="#dashboard" role="tab" aria-selected="false" class="inline-flex items-center gap-gutter-sm py-gutter-md border-b-2 border-transparent text-muted hover:text-on-surface font-label text-label-lg whitespace-nowrap">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">dashboard</span>
+              <span data-design-text-token="label-lg">Project Dashboard</span>
+            </a>
+            <a href="#intake" role="tab" aria-selected="false" class="inline-flex items-center gap-gutter-sm py-gutter-md border-b-2 border-transparent text-muted hover:text-on-surface font-label text-label-lg whitespace-nowrap">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">upload_file</span>
+              <span data-design-text-token="label-lg">1. Project &amp; Document Intake</span>
+            </a>
+            <a href="#validation" role="tab" aria-selected="false" class="inline-flex items-center gap-gutter-sm py-gutter-md border-b-2 border-transparent text-muted hover:text-on-surface font-label text-label-lg whitespace-nowrap">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">map</span>
+              <span data-design-text-token="label-lg">2. Technical Validation &amp; GIS</span>
+            </a>
+            <a href="#observations" role="tab" aria-selected="true" class="inline-flex items-center gap-gutter-sm py-gutter-md border-b-2 border-secondary text-primary font-label text-label-lg whitespace-nowrap">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">rule</span>
+              <span data-design-text-token="label-lg">3. Observations &amp; Evidence</span>
+              <span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-label-sm tabular-nums">11</span>
+            </a>
+            <a href="#reports" role="tab" aria-selected="false" class="inline-flex items-center gap-gutter-sm py-gutter-md border-b-2 border-transparent text-muted hover:text-on-surface font-label text-label-lg whitespace-nowrap">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">assignment_turned_in</span>
+              <span data-design-text-token="label-lg">4. Reports &amp; Audit History</span>
+            </a>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <!-- Active Project Context Strip -->
+    <div class="bg-primary-container border-b border-outline-variant">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex flex-wrap items-center gap-gutter-md">
+          <span class="font-mono text-mono-sm text-primary bg-surface px-2 py-0.5 rounded-sm border border-outline-variant">PRJ-NH44-2026-08</span>
+          <span class="font-title text-title-md text-on-primary-container">NH-44 Nagpur–Adilabad 4-Laning (Pkg II)</span>
+        </div>
+        <span class="font-body text-body-sm text-on-primary-container">AI findings remain Pending Human Review until confirmed.</span>
+      </div>
+    </div>
+
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-page-margin py-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+
+      <!-- Left 8 Columns: Observation Review Queue -->
+      <section class="lg:col-span-8 bg-surface border border-outline-variant rounded overflow-hidden">
+        <header class="p-gutter-lg border-b border-outline-variant flex flex-wrap items-center justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <h1 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Observation Review Centre</h1>
+            <p class="font-body text-body-sm text-muted" data-design-text-token="body-sm">Distinguish automated candidate observations from confirmed engineering discrepancies.</p>
+          </div>
+        </header>
+
+        <!-- Filter Bar -->
+        <div class="p-gutter-md border-b border-outline-variant bg-surface-container-low flex flex-wrap items-center gap-gutter-sm">
+          <select aria-label="Filter by severity" class="text-body-sm bg-surface border border-outline-variant rounded-sm px-gutter-md py-1.5 text-on-surface">
+            <option>Severity: All</option>
+            <option>Critical</option>
+            <option>Warning</option>
+          </select>
+          <select aria-label="Filter by category" class="text-body-sm bg-surface border border-outline-variant rounded-sm px-gutter-md py-1.5 text-on-surface">
+            <option>Category: All</option>
+            <option>Cross-Document</option>
+            <option>GIS / Alignment</option>
+            <option>BOQ Arithmetic</option>
+          </select>
+          <select aria-label="Filter by review status" class="text-body-sm bg-surface border border-outline-variant rounded-sm px-gutter-md py-1.5 text-on-surface">
+            <option>Review Status: All</option>
+            <option>Pending Human Review</option>
+            <option>Confirmed Discrepancy</option>
+            <option>Dismissed</option>
+          </select>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-surface-container-low border-b border-outline-variant">
+              <tr>
+                <th class="px-gutter-md py-gutter-md font-label text-label-sm text-on-surface-variant uppercase">ID</th>
+                <th class="px-gutter-md py-gutter-md font-label text-label-sm text-on-surface-variant uppercase">Observation Title</th>
+                <th class="px-gutter-md py-gutter-md font-label text-label-sm text-on-surface-variant uppercase">Severity</th>
+                <th class="px-gutter-md py-gutter-md font-label text-label-sm text-on-surface-variant uppercase">Chainage</th>
+                <th class="px-gutter-md py-gutter-md font-label text-label-sm text-on-surface-variant uppercase">Review Status</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-outline-variant">
+              <tr aria-selected="true" class="bg-primary-container cursor-pointer">
+                <td class="px-gutter-md py-gutter-md font-mono text-mono-sm text-primary">OBS-442</td>
+                <td class="px-gutter-md py-gutter-md">
+                  <div class="flex flex-col">
+                    <span class="font-title text-title-md text-on-primary-container">Box culvert count mismatch (42 vs 36)</span>
+                    <span class="font-body text-body-sm text-on-surface-variant">Vol_I.pdf p.34 vs BOQ_Pkg2.xlsx F18</span>
+                  </div>
+                </td>
+                <td class="px-gutter-md py-gutter-md"><span class="px-2 py-0.5 rounded-sm bg-error-container text-on-error-container font-label text-label-sm">Critical</span></td>
+                <td class="px-gutter-md py-gutter-md font-mono text-mono-sm text-on-surface">CH 142+500</td>
+                <td class="px-gutter-md py-gutter-md"><span class="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-label text-label-sm">Pending Review</span></td>
+              </tr>
+              <tr class="hover:bg-surface-container-low cursor-pointer">
+                <td class="px-gutter-md py-gutter-md font-mono text-mono-sm text-primary">OBS-441</td>
+                <td class="px-gutter-md py-gutter-md">
+                  <div class="flex flex-col">
+                    <span class="font-title text-title-md text-on-surface">Ruling gradient exceeds 3.3% limit</span>
+                    <span class="font-body text-body-sm text-muted">NH44_Alignment.kml Z-profile</span>
+                  </div>
+                </td>
+                <td class="px-gutter-md py-gutter-md"><span class="px-2 py-0.5 rounded-sm bg-error-container text-on-error-container font-label text-label-sm">Critical</span></td>
+                <td class="px-gutter-md py-gutter-md font-mono text-mono-sm text-on-surface">CH 142+500</td>
+                <td class="px-gutter-md py-gutter-md"><span class="px-2 py-0.5 rounded-sm bg-error-container text-on-error-container font-label text-label-sm">Confirmed Discrepancy</span></td>
+              </tr>
+              <tr class="hover:bg-surface-container-low cursor-pointer">
+                <td class="px-gutter-md py-gutter-md font-mono text-mono-sm text-primary">OBS-439</td>
+                <td class="px-gutter-md py-gutter-md">
+                  <div class="flex flex-col">
+                    <span class="font-title text-title-md text-on-surface">BOQ Earthwork formula sum variance</span>
+                    <span class="font-body text-body-sm text-muted">BOQ_Pkg2.xlsx Sheet Earthwork</span>
+                  </div>
+                </td>
+                <td class="px-gutter-md py-gutter-md"><span class="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-label text-label-sm">Warning</span></td>
+                <td class="px-gutter-md py-gutter-md font-mono text-mono-sm text-muted">—</td>
+                <td class="px-gutter-md py-gutter-md"><span class="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-label text-label-sm">Pending Review</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Right 4 Columns: Evidence & Reviewer Decision Panel -->
+      <aside class="lg:col-span-4 bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-md">
+        <header class="border-b border-outline-variant pb-gutter-sm flex items-center justify-between">
+          <div class="flex flex-col">
+            <span class="font-mono text-mono-sm text-primary">OBS-442 • Candidate Observation</span>
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Evidence &amp; Decision</h2>
+          </div>
+          <span class="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-label text-label-sm">Pending</span>
+        </header>
+
+        <div class="flex flex-col gap-gutter-sm text-body-sm">
+          <div class="p-gutter-md rounded-sm bg-surface-container-low border border-outline-variant flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-sm text-on-surface-variant uppercase">Source Evidence</span>
+            <span class="font-mono text-mono-sm text-primary">Vol_I_Executive_Summary.pdf (p.34)</span>
+            <span class="font-mono text-mono-sm text-primary">BOQ_Cost_Abstract_Pkg2.xlsx (F18)</span>
+            <a href="#compare" class="font-label text-label-sm text-secondary hover:underline pt-1">Open Split Comparison →</a>
+          </div>
+
+          <div class="p-gutter-md rounded-sm bg-surface-container-low border border-outline-variant flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-sm text-on-surface-variant uppercase">Calculation &amp; Rule</span>
+            <span class="font-body text-body-sm text-on-surface">Declared: 42 Nos • BOQ Priced: 36 Nos (Delta: -6 Nos / ₹ 6.60 Cr)</span>
+            <span class="font-mono text-mono-sm text-muted">Confidence: 0.94 (Automated)</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="reviewer-note" class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Reviewer Notes</label>
+          <textarea id="reviewer-note" rows="3" placeholder="Record engineering justification or consultant query..." class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-sm text-on-surface placeholder:text-muted focus:border-secondary focus:ring-1 focus:ring-secondary"></textarea>
+        </div>
+
+        <div class="flex flex-col gap-gutter-sm pt-gutter-sm border-t border-outline-variant">
+          <button type="button" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-error text-on-error hover:bg-primary font-label text-label-lg cursor-pointer">
+            Confirm as Discrepancy
+          </button>
+          <div class="grid grid-cols-2 gap-gutter-sm">
+            <button type="button" class="px-gutter-md py-gutter-sm rounded-sm bg-surface text-primary border border-outline-variant hover:bg-surface-container-low font-label text-label-sm cursor-pointer">
+              Request Clarification
+            </button>
+            <button type="button" class="px-gutter-md py-gutter-sm rounded-sm bg-surface text-on-surface-variant border border-outline-variant hover:bg-surface-container-low font-label text-label-sm cursor-pointer">
+              Dismiss
+            </button>
+          </div>
+        </div>
+      </aside>
+
+    </main>
+
+    <footer class="bg-surface border-t border-outline-variant mt-auto">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <span class="font-body text-body-sm text-muted" data-design-text-token="body-sm">PATHPRAMAN • Hackathon Prototype — Not an Official NHAI Service.</span>
+        <span class="font-body text-body-sm text-muted" data-design-text-token="body-sm">Automated findings require human engineering sign-off.</span>
+      </div>
+    </footer>
+
+  </div>
+
+
+</body></html>
