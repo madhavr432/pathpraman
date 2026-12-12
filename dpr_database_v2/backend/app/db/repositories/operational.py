@@ -248,12 +248,33 @@ class OperationalRepository:
         return dict(doc_id=doc_id,status='indexed',chunk_count=chunks_inserted)
     def search_standard_documents(self,query,*,body=None,top_k=5):
         if not isinstance(query,str) or not query.strip(): return []
-        words=list(dict.fromkeys(re.findall(r'[^\W_]+',query.casefold())))[:32]
+        stop={'a','according','about','an','and','are','as','at','be','between','by','can','describe','detail','details','do','does','explain','for','from','give','how','in','is','it','me','mean','means','mention','of','on','or','per','please','provision','provisions','regarding','requirement','requirements','say','says','specify','specifies','state','states','tell','that','the','this','to','under','was','were','what','when','where','which','who','why','with'}
+        raw=list(dict.fromkeys(re.findall(r'[^\W_]+',query.casefold())))
+        words=[w for w in raw if w not in stop and (len(w)>=2 or w.isdigit())][:32]
+        if not words: words=raw[:32]
         if not words: return []
-        match=' OR '.join(f'"{w}"' for w in words); cap=max(1,min(int(top_k),20))
-        sql='SELECT c.chunk_id,c.doc_id,c.page_number,c.locator,c.text,d.body,d.standard_title,d.edition,bm25(standard_doc_chunks_fts) AS rank FROM standard_doc_chunks_fts f JOIN standard_doc_chunks c ON c.id=f.rowid JOIN standard_documents d ON d.doc_id=c.doc_id WHERE standard_doc_chunks_fts MATCH ?'
-        args=[match]
-        if body is not None:
-            sql+=' AND d.body=?'; args.append(body)
-        sql+=' ORDER BY rank,c.id LIMIT ?'; args.append(cap)
-        return self.rows(sql,args)
+        cap=max(1,min(int(top_k),20))
+        def run_fts(expr,lim):
+            sql='SELECT c.chunk_id,c.doc_id,c.page_number,c.locator,c.text,d.body,d.standard_title,d.edition,bm25(standard_doc_chunks_fts) AS rank FROM standard_doc_chunks_fts f JOIN standard_doc_chunks c ON c.id=f.rowid JOIN standard_documents d ON d.doc_id=c.doc_id WHERE standard_doc_chunks_fts MATCH ?'
+            args=[expr]
+            if body is not None:
+                sql+=' AND d.body=?'; args.append(body)
+            sql+=' ORDER BY rank,c.id LIMIT ?'; args.append(lim)
+            return self.rows(sql,args)
+        hits=[]; seen=set()
+        def add_rows(rows):
+            for row in rows:
+                if row['chunk_id'] not in seen:
+                    seen.add(row['chunk_id']); hits.append(row)
+                    if len(hits)>=cap: return True
+            return False
+        # Prioritize numeric/clause codes and short technical acronyms alongside longest domain nouns.
+        generic={'specifications','specification','standard','standards','manual','guidelines','guideline','revision','code','practice','highways','highway','road','roads','works','section','clause','minimum','maximum','irc','sp','morth','nhai'}
+        priority=sorted(words,key=lambda w:(1 if w in generic else 0,0 if any(ch.isdigit() for ch in w) else 1,0 if len(w)<=5 else 1,-len(w),words.index(w)))
+        for k in (5,4,3,2):
+            if len(priority)>=k and len(hits)<cap:
+                if add_rows(run_fts(' AND '.join(f'"{w}"' for w in priority[:k]),cap)): break
+        if len(hits)<cap:
+            fallback_words=[w for w in words if w not in generic] or words
+            add_rows(run_fts(' OR '.join(f'"{w}"' for w in fallback_words),cap*2))
+        return hits[:cap]

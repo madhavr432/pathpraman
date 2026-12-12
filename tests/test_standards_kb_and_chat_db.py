@@ -90,7 +90,7 @@ class Phase1StandardsKBAndChatDBTests(unittest.TestCase):
                 self.assertEqual(idx2["status"], "existing")
                 self.assertEqual(idx2["doc_id"], idx1["doc_id"])
 
-                fts_hits = db.search_standard_documents("paved shoulder minimum 1.5", body="IRC", top_k=3)
+                fts_hits = db.search_standard_documents("What is the paved shoulder minimum 1.5?", body="IRC", top_k=3)
                 self.assertTrue(fts_hits)
                 self.assertEqual(fts_hits[0]["page_number"], 2)
                 self.assertIn("Page 2", fts_hits[0]["text"])

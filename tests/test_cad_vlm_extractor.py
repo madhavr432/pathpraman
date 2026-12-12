@@ -202,22 +202,11 @@ def test_local_ollama_vlm_client_enforces_vram_bounds_and_models() -> None:
     assert crop_res["num_ctx"] == 2048
     assert crop_res["response"] == "KM 10+500 EXIT"
 
-    norm_res = client.normalize_label("TIXE KM 10+500", context="Signage")
-    assert norm_res["status"] == "ok"
-    assert norm_res["model"] == "qwen2.5:7b"
-    assert norm_res["keep_alive"] == 0
-    assert norm_res["num_ctx"] == 2048
-
-    assert len(captured) == 2
+    assert len(captured) == 1
     assert captured[0]["model"] == "qwen2.5vl:3b"
     assert captured[0]["keep_alive"] == 0
     assert captured[0]["options"] == {"num_ctx": 2048}
     assert captured[0]["images"] == [base64.b64encode(b"fake-png-bytes").decode("ascii")]
-
-    assert captured[1]["model"] == "qwen2.5:7b"
-    assert captured[1]["keep_alive"] == 0
-    assert captured[1]["options"] == {"num_ctx": 2048}
-    assert "images" not in captured[1]
 
 
 def test_local_ollama_vlm_client_offline_unavailable_gracefully() -> None:
@@ -237,9 +226,9 @@ def test_local_ollama_vlm_client_offline_unavailable_gracefully() -> None:
         return httpx.Response(503, text="Service Unavailable")
 
     err_client = LocalOllamaVLMClient(transport=httpx.MockTransport(fail_http_503))
-    res2 = err_client.normalize_label("YRTNE")
+    res2 = err_client.extract_crop_text(b"fake-png")
     assert res2["status"] == "unavailable"
-    assert res2["model"] == "qwen2.5:7b"
+    assert res2["model"] == "qwen2.5vl:3b"
     assert "503" in res2["reason"]
 
     with pytest.raises(ValueError):

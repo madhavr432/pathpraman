@@ -25,4 +25,4 @@ Test from root:
 $env:PYTHONPATH = "dpr_database_v2"
 .\.venv\Scripts\python.exe -m pytest -q dpr_database_v2\tests\
 ```
-Real embedding tests require `DPR_EMBED_MODEL`. Optional LanceDB/rasterio tests skip cleanly when unbundled. V2 is the sole active integration target.
+Real embedding tests require `DPR_EMBED_MODEL`. Optional rasterio DEM tests skip cleanly when unbundled. V2 is the sole active integration target.

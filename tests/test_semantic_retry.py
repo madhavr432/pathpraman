@@ -1,5 +1,5 @@
-"""Synthetic acceptance for bounded progressive semantic retries, both vector stores."""
-import importlib.util,tempfile,unittest
+"""Synthetic acceptance for bounded progressive semantic retries (sqlite_vec)."""
+import tempfile,unittest
 from pathlib import Path
 from pdf_fixture import make_synthetic_pdf
 from fastapi.testclient import TestClient
@@ -37,5 +37,3 @@ class SemanticRetryTests(unittest.TestCase):
                 self.assertEqual(r.json()["counts"]["semantic_passages_indexed"],1)
                 self.assertEqual(r.json()["counts"]["semantic_passages_reused"],2)
     def test_sqlite_retry(self):self.exercise("sqlite_vec")
-    @unittest.skipUnless(importlib.util.find_spec("lancedb"),"optional LanceDB absent")
-    def test_lance_retry(self):self.exercise("lancedb")

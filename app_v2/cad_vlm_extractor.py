@@ -470,20 +470,6 @@ class LocalOllamaVLMClient:
             images=[bounded],
         )
 
-    def normalize_label(
-        self,
-        raw_label: str,
-        *,
-        context: str = "",
-        model: str | None = None,
-    ) -> dict[str, Any]:
-        """Normalize a noisy CAD/OCR label using the local text model."""
-        prompt = (
-            f"Normalize this highway DPR label concisely without inventing values.\n"
-            f"Context: {context or 'N/A'}\nLabel: {raw_label}"
-        )
-        return self.generate(prompt=prompt, model=model or self.text_model)
-
 
 __all__ = [
     "DEFAULT_KEEP_ALIVE",

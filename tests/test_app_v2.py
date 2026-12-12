@@ -1,6 +1,7 @@
 """Synthetic end-to-end tests for the secured guide-aligned v2 FastAPI scaffold."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import tempfile
 import unittest
@@ -8,7 +9,6 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app_v2.agents import AgentOrchestratorV2, ScheduleComparisonAgentV2
 from app_v2.main import create_app
 from app_v2.provision_tokens import provision_token
 
@@ -57,22 +57,27 @@ class AppV2Tests(unittest.TestCase):
                 self.assertIsNone(status_resp["telemetry"])
                 self.assertEqual(status_resp["telemetry_status"], "not_implemented_in_v2")
 
-                # Register synthetic files for both runs.
+                # Register synthetic files with matching bytes + SHA-256 digests.
+                sched_a_bytes = b"Synthetic Schedule A bytes for verification"
+                sched_b_bytes = b"Synthetic Schedule B bytes for verification"
+                run_root = tmp_path / "data_v2" / "runs" / run_id
+                (run_root / "uploads" / "sched_a.pdf").write_bytes(sched_a_bytes)
+                (run_root / "uploads" / "sched_b.pdf").write_bytes(sched_b_bytes)
                 files_payload = [
                     {
                         "original_name": "sched_a.pdf",
                         "relative_path": "uploads/sched_a.pdf",
                         "extension": "pdf",
-                        "size_bytes": 100,
-                        "sha256": "a" * 64,
+                        "size_bytes": len(sched_a_bytes),
+                        "sha256": hashlib.sha256(sched_a_bytes).hexdigest(),
                         "page_count": 4,
                     },
                     {
                         "original_name": "sched_b.pdf",
                         "relative_path": "uploads/sched_b.pdf",
                         "extension": "pdf",
-                        "size_bytes": 120,
-                        "sha256": "b" * 64,
+                        "size_bytes": len(sched_b_bytes),
+                        "sha256": hashlib.sha256(sched_b_bytes).hexdigest(),
                         "page_count": 4,
                     },
                 ]
@@ -89,7 +94,6 @@ class AppV2Tests(unittest.TestCase):
                 left_fid, right_fid = file_ids
 
                 # Create local synthetic extracted artifact & evidence crop under run_root.
-                run_root = tmp_path / "data_v2" / "runs" / run_id
                 ext_file = run_root / "extracted" / "sched_a.json"
                 ext_file.write_text('{"synthetic": true}', encoding="utf-8")
                 crop_file = run_root / "evidence" / "visual_crop.png"
@@ -185,13 +189,19 @@ class AppV2Tests(unittest.TestCase):
                     ["difference", "not_evaluated"],
                 )
 
-                orchestrator = AgentOrchestratorV2(app.state.db)
-                agent_res = orchestrator.execute_agent(
-                    run_id,
-                    ScheduleComparisonAgentV2(),
-                    {"domain": "schedule", "severity": "major"},
+                # Verify /api/rulebook includes curated_rules catalog.
+                rulebook = client.get("/api/rulebook", headers=officer_headers).json()
+                self.assertEqual(len(rulebook["curated_rules"]["executable"]), 5)
+                self.assertEqual(len(rulebook["curated_rules"]["pending_verification"]), 3)
+
+                # Generate tier-1 findings from persisted DuckDB comparison differences.
+                gen_res = client.post(
+                    f"/api/runs/{run_id}/findings/generate",
+                    headers=admin_headers,
+                    json={},
                 )
-                self.assertEqual(len(agent_res["finding_ids"]), 1)
+                self.assertEqual(gen_res.status_code, 200)
+                self.assertEqual(gen_res.json()["created"], 1)
 
                 tier1_findings = client.get(
                     f"/api/runs/{run_id}/findings",
@@ -394,7 +404,7 @@ class AppV2Tests(unittest.TestCase):
                 ).json()
                 self.assertEqual(summary["file_count"], 2)
                 self.assertEqual(summary["missing_blank_count"], 0)
-                self.assertEqual(summary["findings_by_severity"]["major"], 1)
+                self.assertEqual(summary["findings_by_severity"]["advisory"], 3)
 
                 export_payload = client.get(
                     f"/api/runs/{run_id}/export", headers=officer_headers

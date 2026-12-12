@@ -28,7 +28,7 @@ This guide covers local loopback HTTPS, optional OIDC/JWT SSO, OS ACL hardening,
   - Unverified headers (`X-Reviewer-Id`, `X-Forwarded-User`) are never trusted.
 
 ## 4. Encryption at Rest & Windows NTFS ACL Policy
-Application-level DB encryption of a single file does **not** protect DuckDB, SQLite, `semantic.sqlite`, `vector_store/`, uploaded PDFs, crops, exports, `auth_tokens.json`, and backups together. Protect the entire runtime volume and directory ACLs:
+Application-level DB encryption of a single file does **not** protect DuckDB, SQLite, `semantic.sqlite`, uploaded PDFs, crops, exports, `auth_tokens.json`, and backups together. Protect the entire runtime volume and directory ACLs:
 1. Place `data_v2/` on an approved BitLocker-encrypted volume (managed by IT/admin policy; never run ad-hoc encryption changes on `C:` without IT approval).
 2. Restrict NTFS permissions on `data_v2/` and `auth_tokens.json` to the service account / local owner only (removing `Users`, `Authenticated Users`, `Everyone`):
    ```powershell

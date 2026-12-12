@@ -1,8 +1,7 @@
-"""Synthetic API tests for secured local semantic retrieval (sqlite_vec & lancedb)."""
+"""Synthetic API tests for secured local semantic retrieval (sqlite_vec + FTS5)."""
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import re
 import tempfile
 import unittest
@@ -10,7 +9,6 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app_v2.agents import AgentOrchestratorV2, AgentOutputV2, ReadOnlyRunViewV2, SpecialistAgentV2
 from app_v2.main import create_app
 from app_v2.provision_tokens import provision_token
 
@@ -35,26 +33,6 @@ class _SyntheticEmbedding:
                     vec[2] += 0.1
             out.append(vec)
         return out
-
-
-class _SyntheticIngestionWithPassagesAgent(SpecialistAgentV2):
-    agent_name = "synthetic_semantic_ingestor"
-    stage_name = "ingestion"
-
-    def run(self, run_id: str, payload: dict, db_view: ReadOnlyRunViewV2) -> AgentOutputV2:
-        return AgentOutputV2(
-            passages=[
-                {
-                    "file_id": payload["file_id"],
-                    "text": "Synthetic camber and longitudinal gradient passage.",
-                    "page": 2,
-                    "locator": "page 2 para 1",
-                    "section": "Geometry",
-                    "kind": "dpr",
-                    "revision": "R1",
-                }
-            ]
-        )
 
 
 class AppV2SemanticTests(unittest.TestCase):
@@ -281,14 +259,22 @@ class AppV2SemanticTests(unittest.TestCase):
                     201,
                 )
 
-                # Optional ingestion hook indexes passage via AgentOrchestratorV2.
-                orchestrator = AgentOrchestratorV2(app.state.db, semantic=app.state.semantic)
-                hook_res = orchestrator.execute_agent(
-                    run_a,
-                    _SyntheticIngestionWithPassagesAgent(),
-                    {"file_id": fid_dpr},
+                # Index DPR passage via semantic endpoint.
+                idx_dpr = client.post(
+                    f"/api/runs/{run_a}/semantic/index",
+                    headers=headers,
+                    json={
+                        "file_id": fid_dpr,
+                        "text": "Synthetic camber and longitudinal gradient passage.",
+                        "page": 2,
+                        "locator": "page 2 para 1",
+                        "section": "Geometry",
+                        "kind": "dpr",
+                        "revision": "R1",
+                    },
                 )
-                self.assertEqual(len(hook_res["indexed_chunk_ids"]), 1)
+                self.assertEqual(idx_dpr.status_code, 201)
+                self.assertEqual(idx_dpr.json()["chunk_count"], 1)
 
                 hybrid = client.post(
                     f"/api/runs/{run_a}/semantic/search",
@@ -327,10 +313,6 @@ class AppV2SemanticTests(unittest.TestCase):
 
     def test_semantic_default_sqlite_vec(self) -> None:
         self._exercise_backend(None)
-
-    @unittest.skipUnless(importlib.util.find_spec("lancedb"),"optional LanceDB not installed")
-    def test_semantic_optional_lancedb(self) -> None:
-        self._exercise_backend("lancedb")
 
 
 if __name__ == "__main__":

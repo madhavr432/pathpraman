@@ -4,9 +4,9 @@ Current V2 contract. SQLite operational state and DuckDB engineering rows share 
 
 ## Physical schema files
 
-- `dpr_database_v2/backend/app/db/schema.sql`: SQLite (14 core tables).
+- `dpr_database_v2/backend/app/db/schema.sql`: SQLite (14 core tables + 4 chatbot/standards tables + `standard_doc_chunks_fts` FTS5).
 - `dpr_database_v2/backend/app/db/analytical_schema.sql`: DuckDB (6 core tables).
-- `sqlite_vector_store.py`: SQLite vector chunks and FTS5; `vector_store.py`: optional LanceDB.
+- `sqlite_vector_store.py`: SQLite vector chunks (`sqlite-vec`) and FTS5.
 
 ## SQLite operational
 
@@ -213,6 +213,58 @@ Current V2 contract. SQLite operational state and DuckDB engineering rows share 
 | `updated_at` | TEXT | NOT NULL |
 | `error_summary` | TEXT | Nullable |
 
+### `chat_sessions`
+
+| Column | Declared type | Key / nullability |
+|---|---|---|
+| `session_id` | TEXT | PK 1 |
+| `run_id` | TEXT | Nullable FK -> `runs(run_id)` |
+| `scope_type` | TEXT | NOT NULL (`home` \| `review`) |
+| `title` | TEXT | NOT NULL |
+| `language` | TEXT | NOT NULL (`en` \| `hi`) |
+| `created_at` | TEXT | NOT NULL |
+| `updated_at` | TEXT | NOT NULL |
+
+### `chat_messages`
+
+| Column | Declared type | Key / nullability |
+|---|---|---|
+| `message_id` | TEXT | PK 1 |
+| `session_id` | TEXT | NOT NULL FK -> `chat_sessions(session_id)` |
+| `run_id` | TEXT | Nullable FK -> `runs(run_id)` |
+| `role` | TEXT | NOT NULL (`user` \| `assistant`) |
+| `content` | TEXT | NOT NULL |
+| `citations_json` | TEXT | NOT NULL (default `'[]'`) |
+| `mode` | TEXT | NOT NULL (default `'grounded_llm'`) |
+| `llm_status` | TEXT | NOT NULL (default `'not_used'`) |
+| `created_at` | TEXT | NOT NULL |
+
+### `standard_documents`
+
+| Column | Declared type | Key / nullability |
+|---|---|---|
+| `doc_id` | TEXT | PK 1 |
+| `body` | TEXT | NOT NULL (`IRC` \| `MoRTH` \| `NHAI` \| `Other`) |
+| `standard_title` | TEXT | NOT NULL |
+| `edition` | TEXT | NOT NULL |
+| `sha256` | TEXT | NOT NULL UNIQUE |
+| `page_count` | INTEGER | Nullable |
+| `created_at` | TEXT | NOT NULL |
+
+### `standard_doc_chunks` & `standard_doc_chunks_fts`
+
+| Column | Declared type | Key / nullability |
+|---|---|---|
+| `id` | INTEGER | PK 1 (FTS5 content_rowid) |
+| `chunk_id` | TEXT | NOT NULL UNIQUE |
+| `doc_id` | TEXT | NOT NULL FK -> `standard_documents(doc_id)` |
+| `page_number` | INTEGER | Nullable (`>= 1`) |
+| `locator` | TEXT | NOT NULL |
+| `text` | TEXT | NOT NULL |
+| `created_at` | TEXT | NOT NULL |
+
+`standard_doc_chunks_fts` indexes `text` and `locator` via SQLite FTS5 content-sync triggers (`standard_doc_chunks_ai`, `standard_doc_chunks_ad`).
+
 ## DuckDB analytical
 
 ### `comparison_results`
@@ -332,7 +384,7 @@ Current V2 contract. SQLite operational state and DuckDB engineering rows share 
 
 ## Semantic storage
 
-`chunks`: id, chunk_id, passage_id, run_id, file_id, source_sha256, source_path, page, locator, section, kind, edition, revision, start_char, end_char, text, model_id, vector. 384 float32 values (1536-byte BLOB). FTS5 indexes text/section/locator. LanceDB uses a fixed-length float32 vector; optional alternative, not simultaneous active backend.
+`chunks`: id, chunk_id, passage_id, run_id, file_id, source_sha256, source_path, page, locator, section, kind, edition, revision, start_char, end_char, text, model_id, vector. 384 float32 values (1536-byte BLOB). FTS5 indexes text/section/locator.
 
 ## Integration rules
 

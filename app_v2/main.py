@@ -37,6 +37,7 @@ from app_v2.db import (
     Tier,
     WORKSPACE_ROOT,
 )
+from dpr_database_v2.backend.app.db.curated_rules import list_curated_rules_catalog
 from dpr_database_v2.backend.app.db.pdf_io import read_pdf_info
 from dpr_database_v2.backend.app.db.raster_review import inspect_raster,review_raster,is_raster
 from dpr_database_v2.backend.app.db.standards_kb import list_standards_kb, search_standards_kb
@@ -652,6 +653,7 @@ def create_app(
                     "mvp_support_status": "Supported (3-Way Schedule & Schedule D Exception Traceability)",
                 },
             ],
+            "curated_rules": list_curated_rules_catalog(),
         }
 
     @app.get("/api/semantic/status")

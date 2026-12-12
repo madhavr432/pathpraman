@@ -422,7 +422,7 @@ class DPRChatbotService:
             "You are the PathPraman NHAI DPR Review Assistant (fully local, evidence-grounded).",
             lang_instruction,
             "STRICT RULES:",
-            "1. Copy exact values, page numbers, and [FIND-...] IDs verbatim from the context below. NEVER alter numbers or invent figures from memory.",
+            "1. Copy exact values, filenames, page numbers, and [FIND-...] IDs verbatim from the context below. NEVER alter numbers, rename filenames (keep TCS separate from Traffic Survey Report), or invent figures from memory.",
             "2. NEVER invent [FIND-...] IDs, clause numbers, or code thresholds not written below, and NEVER auto-approve a DPR.",
             "3. Cite exact tags inline on every point: [FIND-...], [IRC:SP:84-2019 Cl. 2.9.2], or [file p.X].",
             "4. If a specific clause or figure is missing from the local context below, explicitly say it is not verified in the local corpus.",
@@ -465,12 +465,13 @@ class DPRChatbotService:
                     for j in review_ctx["judgement_checklist"][:4]
                 )
                 rev_lines.append(f"Tier-3 Judgement Checklist: {judg_txt}")
+            wants_excerpt = (not has_findings) or any(w in q_low for w in ("excerpt", "chapter", "section", "narrative", "traffic", "survey", "cbr", "text", "passage"))
             if review_ctx["dpr_passages"] and not has_findings:
                 rev_lines.append("DPR Excerpts:")
                 for p in review_ctx["dpr_passages"][:2]:
                     fname_short = re.sub(r"^[0-9a-f]{16}_", "", str(p["file"]))
                     rev_lines.append(f"- [{fname_short} p.{p['page']}] {p['excerpt'][:140]}")
-            elif review_ctx["dpr_passages"]:
+            elif review_ctx["dpr_passages"] and wants_excerpt:
                 p0 = review_ctx["dpr_passages"][0]
                 fname_short = re.sub(r"^[0-9a-f]{16}_", "", str(p0["file"]))
                 rev_lines.append(f"Top DPR Excerpt: [{fname_short} p.{p0['page']}] {p0['excerpt'][:110]}")
@@ -508,11 +509,11 @@ class DPRChatbotService:
             blocks.append("\n".join(kb_lines)[:1300])
 
             if std_ctx["standard_pdf_hits"]:
-                pdf_compact = [
-                    {"locator": d["locator"], "excerpt": d["text"][:320]}
-                    for d in std_ctx["standard_pdf_hits"]
+                pdf_lines = [
+                    f"- [{d['locator']}] {d['text'][:420]}"
+                    for d in std_ctx["standard_pdf_hits"][:3]
                 ]
-                blocks.append("\n--- INDEXED OFFICIAL STANDARD PDF EXCERPTS ---\n" + json.dumps(pdf_compact, ensure_ascii=False)[:1400])
+                blocks.append("\n--- INDEXED OFFICIAL STANDARD PDF EXCERPTS ---\n" + "\n".join(pdf_lines)[:1600])
 
         if history:
             hist_lines = [f"{m['role'].upper()}: {m['content'][:220]}" for m in history[-4:]]
@@ -523,7 +524,8 @@ class DPRChatbotService:
 
     def _sanitize_answer_finding_refs(self, text: str, allowed_finding_ids: set[str]) -> tuple[str, list[str]]:
         warnings: list[str] = []
-        hallucinated = [m.group(0) for m in _FINDING_ID_RE.finditer(text) if m.group(0) not in allowed_finding_ids]
+        any_find_re = re.compile(r"\bFIND-[A-Za-z0-9._-]+\b", re.IGNORECASE)
+        hallucinated = [m.group(0) for m in any_find_re.finditer(text) if m.group(0) not in allowed_finding_ids]
         if hallucinated:
             warnings.append("Removed unverified finding identifier reference from LLM text")
             for bad in set(hallucinated):
