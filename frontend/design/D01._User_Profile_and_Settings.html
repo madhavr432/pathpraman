@@ -1,0 +1,240 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PATHPRAMAN — User Profile and Settings</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="6cb60b1031bb455a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#102D49',
+        'on-primary': '#FFFFFF',
+        'primary-navy-soft': '#183B58',
+        'on-primary-navy-soft': '#FFFFFF',
+        'primary-container': '#EAF1FF',
+        'on-primary-container': '#102D49',
+        'secondary': '#246CA7',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#E9F1FF',
+        'on-secondary-container': '#102D49',
+        'background': '#F1F5F9',
+        'on-background': '#0F172A',
+        'surface': '#FFFFFF',
+        'on-surface': '#0F172A',
+        'surface-container-low': '#F8FAFC',
+        'on-surface-container-low': '#0F172A',
+        'surface-container': '#E2E8F0',
+        'on-surface-container': '#0F172A',
+        'on-surface-variant': '#475569',
+        'muted': '#64748B',
+        'outline': '#64748B',
+        'outline-variant': '#D9E2EB',
+        'success': '#267A55',
+        'on-success': '#FFFFFF',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#7F1D1D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col">
+
+    <!-- Institutional Prototype Notice Bar -->
+    <div class="bg-primary-navy-soft text-on-primary-navy-soft border-b border-primary">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-body-md text-warning-container" aria-hidden="true">info</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Hackathon Prototype — Not an Official NHAI Service.</span>
+        </div>
+        <div class="flex items-center gap-gutter-lg">
+          <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">NHAI Innovation Hackathon 8.0</span>
+          <span class="font-mono text-mono-sm text-primary-container" data-design-text-token="mono-sm">v0.8.4-rc</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Primary Institutional Header -->
+    <header class="bg-primary text-on-primary border-b border-primary-navy-soft">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-lg">
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-9 h-9 rounded-sm bg-secondary flex items-center justify-center border border-on-primary/20">
+            <span class="material-symbols-outlined text-headline-md text-on-secondary" aria-hidden="true">add_road</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-headline-md tracking-tight text-on-primary" data-design-text-token="headline-md">PATHPRAMAN</span>
+            <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">Intelligent Highway DPR Review and Validation System</span>
+          </div>
+        </div>
+        <a href="#dashboard" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-primary-navy-soft text-on-primary border border-on-primary/20 font-label text-label-lg hover:bg-secondary">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+          <span>Back to Dashboard</span>
+        </a>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-5xl w-full mx-auto px-page-margin py-gutter-xl flex flex-col gap-gutter-xl">
+      <section class="flex flex-col gap-gutter-xs">
+        <span class="font-mono text-mono-sm text-secondary uppercase" data-design-text-token="mono-sm">D01 • Account &amp; Security</span>
+        <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">User Profile &amp; Reviewer Settings</h1>
+        <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+          Manage your institutional profile, inspect backend-assigned permissions, and configure security preferences.
+        </p>
+      </section>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+        <!-- Left 7 cols: Profile & Preferences -->
+        <section class="lg:col-span-7 bg-surface border border-outline-variant rounded p-gutter-xl flex flex-col gap-gutter-lg">
+          <h2 class="font-headline text-headline-md text-on-surface border-b border-outline-variant pb-gutter-sm">Account &amp; Organization Details</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="prof-name" class="font-label text-label-lg text-on-surface">Full name</label>
+              <input id="prof-name" type="text" value="Rajeshwar Deshmukh" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface">
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="prof-email" class="font-label text-label-lg text-on-surface">Official email</label>
+              <input id="prof-email" type="email" value="r.deshmukh@highway-review.org" readonly class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface-container-low border border-outline-variant text-body-md text-on-surface-variant">
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="prof-org" class="font-label text-label-lg text-on-surface">Organization</label>
+              <input id="prof-org" type="text" value="Regional Highway Audit Cell" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface">
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="prof-desig" class="font-label text-label-lg text-on-surface">Designation</label>
+              <input id="prof-desig" type="text" value="Lead Technical Reviewer" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface border border-outline-variant text-body-md text-on-surface">
+            </div>
+          </div>
+
+          <h2 class="font-headline text-headline-md text-on-surface border-b border-outline-variant pb-gutter-sm pt-gutter-sm">Workbench Preferences</h2>
+          <div class="flex flex-col gap-gutter-sm">
+            <label class="flex items-center justify-between p-gutter-md bg-surface-container-low border border-outline-variant rounded-sm cursor-pointer">
+              <span class="font-body text-body-sm text-on-surface">Default to compact high-density table spacing</span>
+              <input type="checkbox" checked class="rounded-sm border-outline text-primary">
+            </label>
+            <label class="flex items-center justify-between p-gutter-md bg-surface-container-low border border-outline-variant rounded-sm cursor-pointer">
+              <span class="font-body text-body-sm text-on-surface">Email notifications when background validation runs finish</span>
+              <input type="checkbox" checked class="rounded-sm border-outline text-primary">
+            </label>
+          </div>
+
+          <div class="flex justify-end pt-gutter-sm border-t border-outline-variant">
+            <button type="button" class="px-gutter-xl py-gutter-sm rounded-sm bg-primary text-on-primary hover:bg-primary-navy-soft font-label text-label-lg cursor-pointer">
+              Save Preferences
+            </button>
+          </div>
+        </section>
+
+        <!-- Right 5 cols: Permissions & Security -->
+        <aside class="lg:col-span-5 flex flex-col gap-gutter-lg">
+          <section class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-md">
+            <header class="border-b border-outline-variant pb-gutter-sm flex items-center justify-between">
+              <h2 class="font-headline text-headline-md text-on-surface">Assigned Role &amp; Permissions</h2>
+              <span class="px-2 py-0.5 rounded-sm bg-primary-container text-on-primary-container font-label text-label-sm">Reviewer</span>
+            </header>
+            <p class="font-body text-body-sm text-on-surface-variant">Enforced by backend API. Contact an administrator for role changes.</p>
+            <ul class="flex flex-col gap-gutter-xs font-body text-body-sm text-on-surface">
+              <li class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-success text-title-md" aria-hidden="true">check_circle</span> Create &amp; manage DPR projects</li>
+              <li class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-success text-title-md" aria-hidden="true">check_circle</span> Upload &amp; process DPR documents</li>
+              <li class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-success text-title-md" aria-hidden="true">check_circle</span> Confirm / dismiss observations</li>
+              <li class="flex items-center gap-gutter-sm"><span class="material-symbols-outlined text-success text-title-md" aria-hidden="true">check_circle</span> Export PDF &amp; JSON audit reports</li>
+            </ul>
+          </section>
+
+          <section class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-md">
+            <h2 class="font-headline text-headline-md text-on-surface border-b border-outline-variant pb-gutter-sm">Security &amp; Session</h2>
+            <button type="button" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-surface text-primary border border-outline-variant hover:bg-surface-container-low font-label text-label-lg cursor-pointer">
+              Change Password
+            </button>
+            <button type="button" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-error-container text-on-error-container border border-error/20 hover:bg-error hover:text-on-error font-label text-label-lg cursor-pointer">
+              Sign Out All Sessions
+            </button>
+          </section>
+        </aside>
+      </div>
+    </main>
+
+    <footer class="bg-surface border-t border-outline-variant mt-auto">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <span class="font-body text-body-sm text-on-surface-variant">PATHPRAMAN • Hackathon Prototype — Not an Official NHAI Service.</span>
+        <span class="font-body text-body-sm text-on-surface-variant">NHAI Innovation Hackathon 8.0</span>
+      </div>
+    </footer>
+
+  </div>
+
+
+</body></html>

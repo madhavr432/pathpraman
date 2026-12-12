@@ -1,0 +1,244 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PATHPRAMAN — Supporting System States</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="6cb60b1031bb455a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#102D49',
+        'on-primary': '#FFFFFF',
+        'primary-navy-soft': '#183B58',
+        'on-primary-navy-soft': '#FFFFFF',
+        'primary-container': '#EAF1FF',
+        'on-primary-container': '#102D49',
+        'secondary': '#246CA7',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#E9F1FF',
+        'on-secondary-container': '#102D49',
+        'background': '#F1F5F9',
+        'on-background': '#0F172A',
+        'surface': '#FFFFFF',
+        'on-surface': '#0F172A',
+        'surface-container-low': '#F8FAFC',
+        'on-surface-container-low': '#0F172A',
+        'surface-container': '#E2E8F0',
+        'on-surface-container': '#0F172A',
+        'on-surface-variant': '#475569',
+        'muted': '#64748B',
+        'outline': '#64748B',
+        'outline-variant': '#D9E2EB',
+        'success': '#267A55',
+        'on-success': '#FFFFFF',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#7F1D1D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col">
+
+    <!-- Institutional Prototype Notice Bar -->
+    <div class="bg-primary-navy-soft text-on-primary-navy-soft border-b border-primary">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-body-md text-warning-container" aria-hidden="true">info</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Hackathon Prototype — Not an Official NHAI Service.</span>
+        </div>
+        <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">NHAI Innovation Hackathon 8.0</span>
+      </div>
+    </div>
+
+    <!-- Primary Institutional Header -->
+    <header class="bg-primary text-on-primary border-b border-primary-navy-soft">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-lg">
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-9 h-9 rounded-sm bg-secondary flex items-center justify-center border border-on-primary/20">
+            <span class="material-symbols-outlined text-headline-md text-on-secondary" aria-hidden="true">add_road</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-headline-md tracking-tight text-on-primary" data-design-text-token="headline-md">PATHPRAMAN</span>
+            <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">Reusable System, Error &amp; Boundary States</span>
+          </div>
+        </div>
+        <a href="#dashboard" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-primary-navy-soft text-on-primary border border-on-primary/20 font-label text-label-lg hover:bg-secondary">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+          <span>Back to Dashboard</span>
+        </a>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-page-margin py-gutter-xl flex flex-col gap-gutter-xl">
+      <section class="flex flex-col gap-gutter-xs">
+        <span class="font-mono text-mono-sm text-secondary uppercase">D02 • Supporting System States</span>
+        <h1 class="font-headline text-headline-lg text-on-surface">Empty, Failure, Access &amp; HTTP States</h1>
+        <p class="font-body text-body-md text-on-surface-variant">
+          Explicitly communicates missing data, failed jobs, and access restrictions without silently falling back to mock data.
+        </p>
+      </section>
+
+      <!-- 7 Reusable State Cards Grid -->
+      <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-lg items-stretch">
+
+        <!-- 1. Empty Project -->
+        <article class="bg-surface border border-outline-variant rounded p-gutter-xl flex flex-col justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-sm">
+            <span class="material-symbols-outlined text-secondary text-display-md" aria-hidden="true">folder_off</span>
+            <h2 class="font-headline text-headline-md text-on-surface">Empty Project State</h2>
+            <p class="font-body text-body-sm text-on-surface-variant">No DPR documents have been uploaded to this corridor yet. Upload PDF, XLSX, or KML files to begin validation.</p>
+          </div>
+          <button type="button" class="self-start px-gutter-lg py-gutter-sm rounded-sm bg-primary text-on-primary font-label text-label-lg cursor-pointer">Upload DPR Documents</button>
+        </article>
+
+        <!-- 2. Upload Failure -->
+        <article class="bg-surface border border-error/40 rounded p-gutter-xl flex flex-col justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-sm">
+            <span class="material-symbols-outlined text-error text-display-md" aria-hidden="true">cloud_off</span>
+            <h2 class="font-headline text-headline-md text-on-surface">Upload Failure</h2>
+            <p class="font-body text-body-sm text-on-surface-variant">File <span class="font-mono text-mono-sm">BOQ_Draft.csv</span> rejected (415 Unsupported Media Type). Accepted formats: PDF, XLSX, PPTX, KML, KMZ.</p>
+          </div>
+          <button type="button" class="self-start px-gutter-lg py-gutter-sm rounded-sm bg-error text-on-error font-label text-label-lg cursor-pointer">Retry Upload</button>
+        </article>
+
+        <!-- 3. Processing Failure -->
+        <article class="bg-surface border border-error/40 rounded p-gutter-xl flex flex-col justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-sm">
+            <span class="material-symbols-outlined text-error text-display-md" aria-hidden="true">report</span>
+            <h2 class="font-headline text-headline-md text-on-surface">Processing Failure</h2>
+            <p class="font-body text-body-sm text-on-surface-variant">Worker job <span class="font-mono text-mono-sm">RUN-112</span> terminated during XLSX parsing: workbook is password-encrypted.</p>
+          </div>
+          <button type="button" class="self-start px-gutter-lg py-gutter-sm rounded-sm bg-surface text-primary border border-outline-variant font-label text-label-lg cursor-pointer">Inspect Worker Log</button>
+        </article>
+
+        <!-- 4. Insufficient Engineering Data -->
+        <article class="bg-surface border border-warning/40 rounded p-gutter-xl flex flex-col justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-sm">
+            <span class="material-symbols-outlined text-warning text-display-md" aria-hidden="true">warning</span>
+            <h2 class="font-headline text-headline-md text-on-surface">Insufficient Engineering Data</h2>
+            <p class="font-body text-body-sm text-on-surface-variant">Gradient and earthwork checks cannot run because KML geometry lacks Z-elevation coordinates. Never marked as Passed.</p>
+          </div>
+          <button type="button" class="self-start px-gutter-lg py-gutter-sm rounded-sm bg-warning-container text-on-warning-container border border-warning/30 font-label text-label-lg cursor-pointer">Upload Elevation Data</button>
+        </article>
+
+        <!-- 5. Access Pending -->
+        <article class="bg-surface border border-outline-variant rounded p-gutter-xl flex flex-col justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-sm">
+            <span class="material-symbols-outlined text-secondary text-display-md" aria-hidden="true">hourglass_top</span>
+            <h2 class="font-headline text-headline-md text-on-surface">Access Pending Approval</h2>
+            <p class="font-body text-body-sm text-on-surface-variant">Your reviewer account request has been received and is awaiting administrator verification.</p>
+          </div>
+          <span class="self-start px-2.5 py-1 rounded-sm bg-warning-container text-on-warning-container font-label text-label-sm">Pending Admin Review</span>
+        </article>
+
+        <!-- 6. Unauthorized Access (403) -->
+        <article class="bg-surface border border-error/40 rounded p-gutter-xl flex flex-col justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-sm">
+            <span class="font-mono text-mono-sm text-error">HTTP 403</span>
+            <h2 class="font-headline text-headline-md text-on-surface">Unauthorized Access</h2>
+            <p class="font-body text-body-sm text-on-surface-variant">Your current role does not permit modifying system validation rules or approving user accounts.</p>
+          </div>
+          <a href="#dashboard" class="self-start px-gutter-lg py-gutter-sm rounded-sm bg-surface text-primary border border-outline-variant font-label text-label-lg">Return to Dashboard</a>
+        </article>
+
+        <!-- 7. Page Not Found (404) -->
+        <article class="bg-surface border border-outline-variant rounded p-gutter-xl flex flex-col justify-between gap-gutter-md md:col-span-2 lg:col-span-3">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-secondary">HTTP 404</span>
+              <h2 class="font-headline text-headline-md text-on-surface">Page or DPR Resource Not Found</h2>
+              <p class="font-body text-body-sm text-on-surface-variant">The requested project ID, observation, or route does not exist or has been removed.</p>
+            </div>
+            <a href="#dashboard" class="px-gutter-lg py-gutter-sm rounded-sm bg-primary text-on-primary font-label text-label-lg">Go to Portfolio Dashboard</a>
+          </div>
+        </article>
+
+      </section>
+    </main>
+
+    <footer class="bg-surface border-t border-outline-variant mt-auto">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <span class="font-body text-body-sm text-on-surface-variant">PATHPRAMAN • Hackathon Prototype — Not an Official NHAI Service.</span>
+        <span class="font-body text-body-sm text-on-surface-variant">NHAI Innovation Hackathon 8.0</span>
+      </div>
+    </footer>
+
+  </div>
+
+
+</body></html>

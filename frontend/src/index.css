@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #102D49;
+  --color-on-primary: #FFFFFF;
+  --color-primary-navy-soft: #183B58;
+  --color-on-primary-navy-soft: #FFFFFF;
+  --color-primary-container: #EAF1FF;
+  --color-on-primary-container: #102D49;
+  --color-secondary: #246CA7;
+  --color-on-secondary: #FFFFFF;
+  --color-secondary-container: #E9F1FF;
+  --color-on-secondary-container: #102D49;
+  --color-background: #F1F5F9;
+  --color-on-background: #0F172A;
+  --color-surface: #FFFFFF;
+  --color-on-surface: #0F172A;
+  --color-surface-container-low: #F8FAFC;
+  --color-on-surface-container-low: #0F172A;
+  --color-surface-container: #E2E8F0;
+  --color-on-surface-container: #0F172A;
+  --color-on-surface-variant: #475569;
+  --color-muted: #64748B;
+  --color-outline: #64748B;
+  --color-outline-variant: #D9E2EB;
+  --color-success: #267A55;
+  --color-on-success: #FFFFFF;
+  --color-success-container: #ECFDF5;
+  --color-on-success-container: #14532D;
+  --color-warning: #B45309;
+  --color-on-warning: #FFFFFF;
+  --color-warning-container: #FFFBEB;
+  --color-on-warning-container: #78350F;
+  --color-error: #B91C1C;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FEF2F2;
+  --color-on-error-container: #7F1D1D;
+
+  --font-display: "Plus Jakarta Sans", sans-serif;
+  --font-headline: "Plus Jakarta Sans", sans-serif;
+  --font-title: "Plus Jakarta Sans", sans-serif;
+  --font-body: "Public Sans", sans-serif;
+  --font-label: "Public Sans", sans-serif;
+  --font-mono: "Spline Sans Mono", monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-body);
+    background-color: var(--color-background);
+    color: var(--color-on-surface);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,315 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PATHPRAMAN — Cross-Document Comparison &amp; Evidence Viewer</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="6cb60b1031bb455a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#102D49',
+        'on-primary': '#FFFFFF',
+        'primary-navy-soft': '#183B58',
+        'on-primary-navy-soft': '#FFFFFF',
+        'primary-container': '#EAF1FF',
+        'on-primary-container': '#102D49',
+        'secondary': '#246CA7',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#E9F1FF',
+        'on-secondary-container': '#102D49',
+        'background': '#F1F5F9',
+        'on-background': '#0F172A',
+        'surface': '#FFFFFF',
+        'on-surface': '#0F172A',
+        'surface-container-low': '#F8FAFC',
+        'on-surface-container-low': '#0F172A',
+        'surface-container': '#E2E8F0',
+        'on-surface-container': '#0F172A',
+        'on-surface-variant': '#475569',
+        'muted': '#64748B',
+        'outline': '#64748B',
+        'outline-variant': '#D9E2EB',
+        'success': '#267A55',
+        'on-success': '#FFFFFF',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#7F1D1D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col">
+
+    <!-- Institutional Prototype Notice Bar -->
+    <div class="bg-primary-navy-soft text-on-primary-navy-soft border-b border-primary">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-body-md text-warning-container" aria-hidden="true">info</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Hackathon Prototype — Not an Official NHAI Service.</span>
+        </div>
+        <div class="flex items-center gap-gutter-lg">
+          <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">NHAI Innovation Hackathon 8.0</span>
+          <span class="font-mono text-mono-sm text-primary-container" data-design-text-token="mono-sm">v0.8.4-rc</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Primary Institutional Header -->
+    <header class="bg-primary text-on-primary border-b border-primary-navy-soft">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-lg">
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-9 h-9 rounded-sm bg-secondary flex items-center justify-center border border-on-primary/20">
+            <span class="material-symbols-outlined text-headline-md text-on-secondary" aria-hidden="true">add_road</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-headline-md tracking-tight text-on-primary" data-design-text-token="headline-md">PATHPRAMAN</span>
+            <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">Intelligent Highway DPR Review and Validation System</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-gutter-md">
+          <div class="hidden sm:flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-sm bg-primary-navy-soft border border-on-primary/15">
+            <span class="material-symbols-outlined text-title-md text-primary-container" aria-hidden="true">badge</span>
+            <div class="flex flex-col">
+              <span class="font-label text-label-sm text-on-primary" data-design-text-token="label-sm">R. Deshmukh</span>
+              <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">Lead Reviewer</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Contextual Back Bar (Detail Page inside Workbench) -->
+      <nav aria-label="Breadcrumb" class="bg-surface border-b border-outline-variant text-on-surface">
+        <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+          <a href="#observations" class="inline-flex items-center gap-gutter-xs font-label text-label-lg text-secondary hover:underline">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+            <span data-design-text-token="label-lg">Back to Observations &amp; Evidence</span>
+          </a>
+          <div class="flex items-center gap-gutter-sm">
+            <span class="font-mono text-mono-sm text-primary" data-design-text-token="mono-sm">PRJ-NH44-2026-08</span>
+            <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">D11 • Cross-Document Comparison</span>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-page-margin py-gutter-xl flex flex-col gap-gutter-lg">
+
+      <!-- Comparison Filter & Mismatch Selector Bar -->
+      <section class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <h1 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">
+              Cross-Document Mismatch: Box Culvert Count &amp; Cost
+            </h1>
+            <span class="px-2 py-0.5 rounded-sm bg-error-container text-on-error-container font-label text-label-sm">Critical Mismatch</span>
+          </div>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+            Unit-aware comparison between DPR Main Report (PDF) and BOQ Cost Abstract (XLSX) at CH 118+000 – 174+500.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <select aria-label="Filter by mismatch type" class="text-body-sm bg-surface border border-outline-variant rounded-sm px-gutter-md py-1.5 text-on-surface focus:border-secondary">
+            <option>All Mismatch Types (6)</option>
+            <option>Quantities &amp; Counts (3)</option>
+            <option>Costs &amp; Totals (2)</option>
+            <option>Chainage Bounds (1)</option>
+          </select>
+          <a href="#observations" class="inline-flex items-center gap-gutter-xs px-gutter-md py-1.5 rounded-sm bg-primary text-on-primary hover:bg-primary-navy-soft font-label text-label-lg">
+            <span data-design-text-token="label-lg">Review in OBS-442</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Split-View Source Document Comparison -->
+      <section class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-stretch">
+
+        <!-- Source Document A -->
+        <article class="bg-surface border border-outline-variant rounded overflow-hidden flex flex-col">
+          <header class="px-gutter-lg py-gutter-md bg-surface-container-low border-b border-outline-variant flex items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col">
+              <span class="font-label text-label-sm text-secondary uppercase">Source Document A (Main DPR)</span>
+              <span class="font-mono text-mono-sm text-on-surface">Vol_I_Executive_Summary.pdf • Page 34, Table 4.2</span>
+            </div>
+            <span class="px-2 py-0.5 rounded-sm bg-success-container text-on-success-container font-label text-label-sm">Verified Extract</span>
+          </header>
+
+          <div class="p-gutter-lg flex flex-col gap-gutter-md flex-1">
+            <div class="p-gutter-md bg-surface-container-low border border-outline-variant rounded-sm font-body text-body-sm text-on-surface flex flex-col gap-gutter-sm">
+              <p class="font-label text-label-sm text-on-surface-variant">Excerpt — Section 4.3 Cross-Drainage Structures:</p>
+              <p class="leading-relaxed">
+                “Along the 56.50 km project corridor (CH 118+000 to CH 174+500), the proposed four-lane widening incorporates
+                <mark class="bg-warning-container text-on-warning-container px-1 rounded-sm font-label">42 Box Culverts</mark>
+                and <mark class="bg-success-container text-on-success-container px-1 rounded-sm font-label">14 Minor Bridges</mark>
+                as per IRC:SP:84 hydrological design standards.”
+              </p>
+            </div>
+
+            <div class="border border-outline-variant rounded-sm overflow-hidden">
+              <table class="w-full text-left border-collapse">
+                <thead class="bg-surface-container-low border-b border-outline-variant">
+                  <tr>
+                    <th class="px-gutter-md py-gutter-xs font-label text-label-sm text-on-surface-variant">Structure Type</th>
+                    <th class="px-gutter-md py-gutter-xs font-label text-label-sm text-on-surface-variant text-right">Declared Qty</th>
+                    <th class="px-gutter-md py-gutter-xs font-label text-label-sm text-on-surface-variant text-right">Unit</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-outline-variant">
+                  <tr class="bg-warning-container">
+                    <td class="px-gutter-md py-gutter-xs font-body text-body-sm text-on-warning-container">Box Culverts (2x2m &amp; 3x3m)</td>
+                    <td class="px-gutter-md py-gutter-xs font-mono text-mono-sm text-on-warning-container text-right tabular-nums">42</td>
+                    <td class="px-gutter-md py-gutter-xs font-mono text-mono-sm text-on-warning-container text-right">Nos</td>
+                  </tr>
+                  <tr>
+                    <td class="px-gutter-md py-gutter-xs font-body text-body-sm text-on-surface">Minor Bridges</td>
+                    <td class="px-gutter-md py-gutter-xs font-mono text-mono-sm text-on-surface text-right tabular-nums">14</td>
+                    <td class="px-gutter-md py-gutter-xs font-mono text-mono-sm text-on-surface text-right">Nos</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </article>
+
+        <!-- Source Document B -->
+        <article class="bg-surface border border-outline-variant rounded overflow-hidden flex flex-col">
+          <header class="px-gutter-lg py-gutter-md bg-surface-container-low border-b border-outline-variant flex items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col">
+              <span class="font-label text-label-sm text-error uppercase">Source Document B (BOQ Abstract)</span>
+              <span class="font-mono text-mono-sm text-on-surface">BOQ_Cost_Abstract_Pkg2.xlsx • Sheet “Culverts”, Cell F18</span>
+            </div>
+            <span class="px-2 py-0.5 rounded-sm bg-error-container text-on-error-container font-label text-label-sm">Delta: -6 Nos</span>
+          </header>
+
+          <div class="p-gutter-lg flex flex-col gap-gutter-md flex-1">
+            <div class="p-gutter-md bg-error-container border border-error/20 rounded-sm flex items-start gap-gutter-sm">
+              <span class="material-symbols-outlined text-error text-title-md" aria-hidden="true">warning</span>
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-sm text-on-error-container">Quantity &amp; Cost Discrepancy Detected</span>
+                <p class="font-body text-body-sm text-on-error-container">
+                  BOQ Schedule prices only 36 Box Culverts (₹ 39.60 Cr) vs. 42 declared in Volume I. Potential ₹ 6.60 Cr omission.
+                </p>
+              </div>
+            </div>
+
+            <div class="border border-outline-variant rounded-sm overflow-hidden">
+              <table class="w-full text-left border-collapse">
+                <thead class="bg-surface-container-low border-b border-outline-variant">
+                  <tr>
+                    <th class="px-gutter-md py-gutter-xs font-label text-label-sm text-on-surface-variant">Cell</th>
+                    <th class="px-gutter-md py-gutter-xs font-label text-label-sm text-on-surface-variant">BOQ Item Description</th>
+                    <th class="px-gutter-md py-gutter-xs font-label text-label-sm text-on-surface-variant text-right">Qty</th>
+                    <th class="px-gutter-md py-gutter-xs font-label text-label-sm text-on-surface-variant text-right">Amount (₹ Cr)</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-outline-variant">
+                  <tr class="bg-error-container">
+                    <td class="px-gutter-md py-gutter-xs font-mono text-mono-sm text-on-error-container">F18</td>
+                    <td class="px-gutter-md py-gutter-xs font-body text-body-sm text-on-error-container">RCC Box Culverts (Complete)</td>
+                    <td class="px-gutter-md py-gutter-xs font-mono text-mono-sm text-on-error-container text-right tabular-nums">36 Nos</td>
+                    <td class="px-gutter-md py-gutter-xs font-mono text-mono-sm text-on-error-container text-right tabular-nums">39.60</td>
+                  </tr>
+                  <tr>
+                    <td class="px-gutter-md py-gutter-xs font-mono text-mono-sm text-muted">F24</td>
+                    <td class="px-gutter-md py-gutter-xs font-body text-body-sm text-on-surface">Minor Bridges (Substructure + Deck)</td>
+                    <td class="px-gutter-md py-gutter-xs font-mono text-mono-sm text-on-surface text-right tabular-nums">14 Nos</td>
+                    <td class="px-gutter-md py-gutter-xs font-mono text-mono-sm text-on-surface text-right tabular-nums">118.40</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="p-gutter-sm rounded-sm bg-warning-container border border-warning/20 flex items-center justify-between">
+              <span class="font-body text-body-sm text-on-warning-container">Unverified OCR cell <span class="font-mono">G19</span> flagged in adjacent sheet.</span>
+              <span class="font-label text-label-sm text-warning">Needs Check</span>
+            </div>
+          </div>
+        </article>
+
+      </section>
+    </main>
+
+    <footer class="bg-surface border-t border-outline-variant mt-auto">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <span class="font-body text-body-sm text-muted" data-design-text-token="body-sm">PATHPRAMAN • Hackathon Prototype — Not an Official NHAI Service.</span>
+        <span class="font-body text-body-sm text-muted" data-design-text-token="body-sm">Automated findings require human engineering sign-off.</span>
+      </div>
+    </footer>
+
+  </div>
+
+
+</body></html>

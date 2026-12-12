@@ -1,0 +1,564 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PATHPRAMAN — Intelligent Highway DPR Review and Validation System</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="6cb60b1031bb455a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#102D49',
+        'on-primary': '#FFFFFF',
+        'primary-navy-soft': '#183B58',
+        'on-primary-navy-soft': '#FFFFFF',
+        'primary-container': '#EAF1FF',
+        'on-primary-container': '#102D49',
+        'secondary': '#246CA7',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#E9F1FF',
+        'on-secondary-container': '#102D49',
+        'background': '#F1F5F9',
+        'on-background': '#0F172A',
+        'surface': '#FFFFFF',
+        'on-surface': '#0F172A',
+        'surface-container-low': '#F8FAFC',
+        'on-surface-container-low': '#0F172A',
+        'surface-container': '#E2E8F0',
+        'on-surface-container': '#0F172A',
+        'on-surface-variant': '#475569',
+        'muted': '#64748B',
+        'outline': '#64748B',
+        'outline-variant': '#D9E2EB',
+        'success': '#267A55',
+        'on-success': '#FFFFFF',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#7F1D1D',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col">
+
+    <!-- Institutional Prototype Notice Bar -->
+    <div class="bg-primary-navy-soft text-on-primary-navy-soft border-b border-primary">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-body-md text-warning-container" aria-hidden="true">info</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">
+            Hackathon Prototype — Not an Official NHAI Service.
+          </span>
+        </div>
+        <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">
+          NHAI Innovation Hackathon 8.0
+        </span>
+      </div>
+    </div>
+
+    <!-- Public Navigation Bar -->
+    <header class="bg-surface border-b border-outline-variant sticky top-0 z-30">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-lg">
+        <a href="#home" class="flex items-center gap-gutter-md">
+          <div class="w-9 h-9 rounded-sm bg-primary flex items-center justify-center">
+            <span class="material-symbols-outlined text-headline-md text-on-primary" aria-hidden="true">add_road</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-headline-md text-primary tracking-tight" data-design-text-token="headline-md">PATHPRAMAN</span>
+            <span class="font-body text-body-sm text-muted hidden sm:inline" data-design-text-token="body-sm">Highway DPR Intelligence</span>
+          </div>
+        </a>
+
+        <nav aria-label="Primary public navigation" class="hidden lg:flex items-center gap-gutter-xl">
+          <a href="#home" class="font-label text-label-lg text-primary" data-design-text-token="label-lg">Home</a>
+          <a href="#about" class="font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change" data-design-text-token="label-lg">About</a>
+          <a href="#capabilities" class="font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change" data-design-text-token="label-lg">Capabilities</a>
+          <a href="#how-it-works" class="font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change" data-design-text-token="label-lg">How It Works</a>
+          <a href="#technology" class="font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change" data-design-text-token="label-lg">Technology</a>
+          <a href="#contact" class="font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change" data-design-text-token="label-lg">Contact</a>
+        </nav>
+
+        <div class="flex items-center gap-gutter-sm">
+          <!-- COMPONENT: button-secondary -->
+          <a href="#login" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center px-gutter-lg py-gutter-sm rounded-sm bg-surface text-primary border border-outline-variant hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">Sign In</span>
+          </a>
+          <!-- COMPONENT: button-primary -->
+          <a href="#register" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center px-gutter-lg py-gutter-sm rounded-sm bg-primary text-on-primary hover:bg-primary-navy-soft font-label text-label-lg transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">Request Access</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1">
+
+      <!-- Hero Section -->
+      <section id="home" class="relative bg-primary text-on-primary overflow-hidden border-b border-primary-navy-soft">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrBUHTwpncxuqh_HWbdaSiwl8Vh4JAJFUQl2CcxHRlBmLbAr4hJq4mKszbudmqkoKp_6vORcmfP41bW3hKU3kVFK5zq9eWYTXGJvEPAneFIE5z_ke4xwmqMKXivk3HQjHjtiirpfMSWRysEn0Td21VYqGthYLvmIXZidtUepId6uMrUS9BqUVo5Vr_znInt4qx99KtF4Y1Lvw4VLDGTcuZ1kEXMTTMd-Kp-GYi8zz-MYnGlhemtcpwMi17paPCQ" alt="Aerial view of a multi-lane national highway corridor and concrete interchange" class="absolute inset-0 w-full h-full object-cover opacity-35" data-stitch-original-src="0a6f07f5bcc3ab46===../../images/highway_aerial_hero.jpg">
+        <div class="absolute inset-0 bg-primary/80"></div>
+
+        <!-- Subtle GIS Alignment Overlay -->
+        <svg class="absolute right-0 top-0 h-full w-1/2 opacity-20 pointer-events-none" viewBox="0 0 600 400" fill="none" aria-hidden="true">
+          <path d="M60 360 C 180 280, 260 190, 540 60" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="6 6"></path>
+          <circle cx="180" cy="260" r="5" fill="#FFFFFF"></circle>
+          <circle cx="330" cy="170" r="5" fill="#FFFFFF"></circle>
+          <circle cx="460" cy="100" r="5" fill="#FFFFFF"></circle>
+        </svg>
+
+        <div class="relative max-w-[1440px] mx-auto px-page-margin py-section lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+          <div class="lg:col-span-8 flex flex-col gap-gutter-lg">
+            <div class="inline-flex items-center gap-gutter-sm self-start px-gutter-md py-gutter-xs rounded-sm bg-primary-navy-soft border border-on-primary/20">
+              <span class="material-symbols-outlined text-body-md text-primary-container" aria-hidden="true">verified_user</span>
+              <span class="font-label text-label-sm text-primary-container" data-design-text-token="label-sm">
+                Engineering-Grade DPR Validation Workbench
+              </span>
+            </div>
+
+            <h1 class="font-display text-display-md-mobile md:text-display-md text-on-primary text-balance max-w-3xl" data-design-text-token="display-md">
+              Building Better Highways Through Intelligent DPR Validation.
+            </h1>
+
+            <p class="font-body text-body-md text-primary-container text-pretty max-w-2xl" data-design-text-token="body-md">
+              An AI-assisted engineering intelligence platform designed to automate document analysis, identify discrepancies, validate highway engineering data and enable evidence-driven project reviews.
+            </p>
+
+            <div class="flex flex-wrap items-center gap-gutter-md pt-gutter-sm">
+              <a href="#login" class="inline-flex items-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-sm bg-secondary text-on-secondary hover:bg-primary-navy-soft border border-on-primary/20 font-label text-label-lg transition-colors duration-state-change">
+                <span data-design-text-token="label-lg">Access Platform</span>
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_forward</span>
+              </a>
+              <a href="#capabilities" class="inline-flex items-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-sm bg-surface text-primary hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+                <span data-design-text-token="label-lg">Explore Capabilities</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Corridor Telemetry Readout Card -->
+          <div class="lg:col-span-4 bg-primary-navy-soft border border-on-primary/20 rounded p-gutter-lg flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between border-b border-on-primary/15 pb-gutter-sm">
+              <span class="font-label text-label-sm text-primary-container uppercase" data-design-text-token="label-sm">Validation Scope</span>
+              <span class="font-mono text-mono-sm text-on-primary" data-design-text-token="mono-sm">IRC / NHAI DPR</span>
+            </div>
+            <div class="grid grid-cols-2 gap-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">Supported Inputs</span>
+                <span class="font-title text-title-md text-on-primary" data-design-text-token="title-md">PDF, XLSX, KML</span>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">Audit Model</span>
+                <span class="font-title text-title-md text-on-primary" data-design-text-token="title-md">Human-in-the-Loop</span>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">Traceability</span>
+                <span class="font-title text-title-md text-on-primary" data-design-text-token="title-md">Page &amp; Cell Linked</span>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">Export Formats</span>
+                <span class="font-title text-title-md text-on-primary" data-design-text-token="title-md">PDF &amp; JSON Audit</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Problem Statement Section -->
+      <section id="about" class="bg-surface border-b border-outline-variant py-section">
+        <div class="max-w-[1440px] mx-auto px-page-margin flex flex-col gap-gutter-xl">
+          <div class="flex flex-col gap-gutter-xs max-w-2xl">
+            <h2 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">
+              Why Conventional DPR Review Breaks Down
+            </h2>
+            <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+              Highway Detailed Project Reports span thousands of pages across geotechnical, structural, BOQ, and GIS annexures, creating systemic bottlenecks for engineering reviewers.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-lg items-stretch">
+            <article class="bg-surface-container-low border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">library_books</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Large and complex documentation</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Multi-volume PDFs, spreadsheets, and CAD/GIS exports make exhaustive manual coverage impractical under tight review schedules.</p>
+            </article>
+
+            <article class="bg-surface-container-low border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">compare_arrows</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Manual cross-document verification</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Engineers must cross-check chainage, structure counts, and quantities across narrative reports and BOQ sheets by hand.</p>
+            </article>
+
+            <article class="bg-surface-container-low border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-error text-headline-md" aria-hidden="true">calculate</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Engineering calculation discrepancies</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Arithmetic errors in earthwork volumes, pavement thickness, and gradient checks often go undetected until construction.</p>
+            </article>
+
+            <article class="bg-surface-container-low border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">layers</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Fragmented geospatial information</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">KML alignments, elevation profiles, and land acquisition boundaries sit in isolated files detached from textual claims.</p>
+            </article>
+
+            <article class="bg-surface-container-low border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-warning text-headline-md" aria-hidden="true">schedule</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Time-consuming technical reviews</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Repetitive data extraction delays senior highway engineers from focusing on high-risk design and safety decisions.</p>
+            </article>
+
+            <article class="bg-surface-container-low border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">find_in_page</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Difficulty tracing original evidence</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Audit observations without exact page, worksheet, or chainage locators slow down consultant clarifications.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Core Capabilities Section (8 Feature Cards) -->
+      <section id="capabilities" class="py-section border-b border-outline-variant">
+        <div class="max-w-[1440px] mx-auto px-page-margin flex flex-col gap-gutter-xl">
+          <div class="flex flex-col gap-gutter-xs max-w-2xl">
+            <h2 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">
+              Core Engineering &amp; Audit Capabilities
+            </h2>
+            <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+              Built around verifiable engineering workflows where every automated finding remains pending human review until confirmed.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
+            <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">document_scanner</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Intelligent document extraction</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Parses PDFs, XLSX BOQs, PPTX decks, and KML/KMZ packages with source page and cell locators.</p>
+            </article>
+
+            <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">difference</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Cross-document consistency</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Split-view comparison flags mismatches in chainage, quantities, costs, and structure counts.</p>
+            </article>
+
+            <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">map</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">GIS and alignment verification</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Inspect proposed vs. reference alignments, chainage markers, ROW boundaries, and elevation profiles.</p>
+            </article>
+
+            <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">engineering</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Engineering calculations</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Checks road length, gradient, earthwork estimation, and IRC rule tolerances with explicit status states.</p>
+            </article>
+
+            <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">table_view</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">BOQ validation</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Unit-aware arithmetic verification across Bill of Quantities schedules and cost abstracts.</p>
+            </article>
+
+            <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">manage_search</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Semantic document search</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Retrieve relevant clauses and excerpts across indexed DPR volumes with direct evidence navigation.</p>
+            </article>
+
+            <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">fact_check</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Evidence-linked observations</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Reviewers confirm, dismiss, or request clarification with full calculation trace and rule citations.</p>
+            </article>
+
+            <article class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm h-full">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">summarize</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Automated review reports</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Generate structured PDF and JSON audit summaries documenting findings, coverage, and limitations.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Product Preview Section -->
+      <section class="bg-surface border-b border-outline-variant py-section">
+        <div class="max-w-[1440px] mx-auto px-page-margin flex flex-col gap-gutter-xl">
+          <div class="flex flex-wrap items-end justify-between gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs max-w-2xl">
+              <h2 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">
+                Inside the PATHPRAMAN Review Workbench
+              </h2>
+              <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                A unified four-tab workspace connecting document intake, GIS validation, observation triage, and audit reporting.
+              </p>
+            </div>
+            <a href="#login" class="inline-flex items-center gap-1 font-label text-label-lg text-secondary hover:underline" data-design-text-token="label-lg">
+              <span>Launch Workbench</span>
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_forward</span>
+            </a>
+          </div>
+
+          <!-- Dashboard Structural Preview Frame -->
+          <div class="bg-background border border-outline-variant rounded-md overflow-hidden">
+            <div class="bg-primary text-on-primary px-gutter-lg py-gutter-sm flex items-center justify-between">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">add_road</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">PATHPRAMAN Workbench — NH-44 Nagpur–Adilabad (Pkg II)</span>
+              </div>
+              <span class="font-mono text-mono-sm text-primary-container" data-design-text-token="mono-sm">PRJ-NH44-2026-08</span>
+            </div>
+            <div class="p-gutter-lg grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg">
+              <div class="bg-surface border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+                <div class="flex items-center justify-between">
+                  <span class="font-label text-label-lg text-primary" data-design-text-token="label-lg">Document Processing</span>
+                  <span class="px-2 py-0.5 rounded-sm bg-success-container text-on-success-container font-label text-label-sm">16 / 16 Indexed</span>
+                </div>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Vol_II_Alignment.pdf, BOQ_Schedule.xlsx, Corridor_Pkg2.kml</p>
+              </div>
+              <div class="bg-surface border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+                <div class="flex items-center justify-between">
+                  <span class="font-label text-label-lg text-primary" data-design-text-token="label-lg">GIS &amp; Engineering Checks</span>
+                  <span class="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-label text-label-sm">72% Complete</span>
+                </div>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Road length, gradient profile, and ROW boundary checks active.</p>
+              </div>
+              <div class="bg-surface border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+                <div class="flex items-center justify-between">
+                  <span class="font-label text-label-lg text-primary" data-design-text-token="label-lg">Observation Review</span>
+                  <span class="px-2 py-0.5 rounded-sm bg-error-container text-on-error-container font-label text-label-sm">4 Critical Pending</span>
+                </div>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Evidence-linked findings awaiting highway engineer confirmation.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- How It Works (6-Stage Workflow) -->
+      <section id="how-it-works" class="py-section border-b border-outline-variant">
+        <div class="max-w-[1440px] mx-auto px-page-margin flex flex-col gap-gutter-xl">
+          <div class="flex flex-col gap-gutter-xs max-w-2xl">
+            <h2 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">
+              How PATHPRAMAN Works
+            </h2>
+            <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+              A structured six-stage pipeline from raw DPR package ingestion to evidence-backed audit reporting.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-gutter-md items-stretch">
+            <div class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">cloud_upload</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">1. Upload</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Ingest PDF, XLSX, PPTX, and KML/KMZ packages.</p>
+            </div>
+            <div class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">text_snippet</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">2. Extract</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Parse tables, chainage, coordinates, and text locators.</p>
+            </div>
+            <div class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">hub</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">3. Analyze</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Cross-reference quantities, alignment, and BOQ items.</p>
+            </div>
+            <div class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">rule</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">4. Validate</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Run geometry, elevation, and arithmetic rule checks.</p>
+            </div>
+            <div class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">person_check</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">5. Review</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Engineers inspect source evidence and record decisions.</p>
+            </div>
+            <div class="bg-surface border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+              <span class="material-symbols-outlined text-secondary text-headline-md" aria-hidden="true">picture_as_pdf</span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">6. Report</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Export traceable PDF and JSON review summaries.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Technology & Security Section -->
+      <section id="technology" class="bg-surface border-b border-outline-variant py-section">
+        <div class="max-w-[1440px] mx-auto px-page-margin grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl">
+          <div class="lg:col-span-7 flex flex-col gap-gutter-lg">
+            <h2 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">
+              Platform Architecture &amp; Technology Stack
+            </h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+              <div class="p-gutter-md rounded border border-outline-variant bg-surface-container-low flex flex-col gap-gutter-xs">
+                <h3 class="font-title text-title-md text-primary" data-design-text-token="title-md">Artificial intelligence</h3>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Semantic retrieval and candidate discrepancy extraction with mandatory human review gates.</p>
+              </div>
+              <div class="p-gutter-md rounded border border-outline-variant bg-surface-container-low flex flex-col gap-gutter-xs">
+                <h3 class="font-title text-title-md text-primary" data-design-text-token="title-md">Document intelligence</h3>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Structured PDF, spreadsheet, and presentation parsers preserving exact page and cell references.</p>
+              </div>
+              <div class="p-gutter-md rounded border border-outline-variant bg-surface-container-low flex flex-col gap-gutter-xs">
+                <h3 class="font-title text-title-md text-primary" data-design-text-token="title-md">Geospatial intelligence</h3>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">KML/KMZ geometry parsing, chainage indexing, and interactive Leaflet/MapLibre layer inspection.</p>
+              </div>
+              <div class="p-gutter-md rounded border border-outline-variant bg-surface-container-low flex flex-col gap-gutter-xs">
+                <h3 class="font-title text-title-md text-primary" data-design-text-token="title-md">Engineering computation</h3>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Deterministic Python/FastAPI validation rules for gradients, earthwork, and BOQ arithmetic.</p>
+              </div>
+              <div class="p-gutter-md rounded border border-outline-variant bg-surface-container-low flex flex-col gap-gutter-xs">
+                <h3 class="font-title text-title-md text-primary" data-design-text-token="title-md">Database architecture</h3>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Relational project, validation run, observation, and evidence-locator persistence.</p>
+              </div>
+              <div class="p-gutter-md rounded border border-outline-variant bg-surface-container-low flex flex-col gap-gutter-xs">
+                <h3 class="font-title text-title-md text-primary" data-design-text-token="title-md">Security and access control</h3>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Backend-enforced authentication, role-based permissions, and sanitized document rendering.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 bg-primary-container border border-outline-variant rounded p-gutter-xl flex flex-col justify-between gap-gutter-lg">
+            <div class="flex flex-col gap-gutter-md">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">shield</span>
+                <h2 class="font-headline text-headline-md text-on-primary-container" data-design-text-token="headline-md">
+                  Security &amp; Transparent Validation
+                </h2>
+              </div>
+              <p class="font-body text-body-md text-on-primary-container" data-design-text-token="body-md">
+                PATHPRAMAN is designed as a decision-support tool for qualified highway engineers—never an autonomous approval authority.
+              </p>
+              <ul class="flex flex-col gap-gutter-sm">
+                <li class="flex items-start gap-gutter-sm">
+                  <span class="material-symbols-outlined text-success text-title-md" aria-hidden="true">check_circle</span>
+                  <span class="font-body text-body-sm text-on-primary-container" data-design-text-token="body-sm">Every AI-flagged observation starts as Pending Human Review.</span>
+                </li>
+                <li class="flex items-start gap-gutter-sm">
+                  <span class="material-symbols-outlined text-success text-title-md" aria-hidden="true">check_circle</span>
+                  <span class="font-body text-body-sm text-on-primary-container" data-design-text-token="body-sm">Unavailable or incomplete checks report Insufficient Data—never Passed.</span>
+                </li>
+                <li class="flex items-start gap-gutter-sm">
+                  <span class="material-symbols-outlined text-success text-title-md" aria-hidden="true">check_circle</span>
+                  <span class="font-body text-body-sm text-on-primary-container" data-design-text-token="body-sm">Role-based access enforced at the FastAPI backend boundary.</span>
+                </li>
+              </ul>
+            </div>
+            <div class="pt-gutter-md border-t border-primary/15">
+              <span class="font-label text-label-sm text-primary" data-design-text-token="label-sm">
+                Hackathon Prototype — Not an Official NHAI Service.
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Institutional Footer -->
+    <footer id="contact" class="bg-primary text-on-primary">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-xl grid grid-cols-1 md:grid-cols-4 gap-gutter-xl border-b border-primary-navy-soft">
+        <div class="md:col-span-2 flex flex-col gap-gutter-sm">
+          <span class="font-headline text-headline-md text-on-primary" data-design-text-token="headline-md">PATHPRAMAN</span>
+          <p class="font-body text-body-sm text-primary-container max-w-md" data-design-text-token="body-sm">
+            Intelligent Highway DPR Review and Validation System developed for NHAI Innovation Hackathon 8.0.
+          </p>
+        </div>
+        <div class="flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-sm text-primary-container uppercase mb-gutter-xs" data-design-text-token="label-sm">Platform</span>
+          <a href="#about" class="font-body text-body-sm text-on-primary hover:underline">About PATHPRAMAN</a>
+          <a href="#capabilities" class="font-body text-body-sm text-on-primary hover:underline">Capabilities</a>
+          <a href="#how-it-works" class="font-body text-body-sm text-on-primary hover:underline">Documentation</a>
+          <a href="#technology" class="font-body text-body-sm text-on-primary hover:underline">Architecture</a>
+        </div>
+        <div class="flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-sm text-primary-container uppercase mb-gutter-xs" data-design-text-token="label-sm">Governance &amp; Support</span>
+          <a href="#privacy" class="font-body text-body-sm text-on-primary hover:underline">Privacy Policy</a>
+          <a href="#terms" class="font-body text-body-sm text-on-primary hover:underline">Terms of Use</a>
+          <a href="#contact" class="font-body text-body-sm text-on-primary hover:underline">Contact &amp; Issue Reporting</a>
+          <a href="#hackathon" class="font-body text-body-sm text-on-primary hover:underline">Hackathon Information</a>
+        </div>
+      </div>
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">
+          Hackathon Prototype — Not an Official NHAI Service.
+        </span>
+        <span class="font-body text-body-sm text-primary-container" data-design-text-token="body-sm">
+          NHAI Innovation Hackathon 8.0
+        </span>
+      </div>
+    </footer>
+
+  </div>
+
+
+</body></html>
