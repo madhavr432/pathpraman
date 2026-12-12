@@ -178,6 +178,15 @@ class LocalDoclingTableAdapter:
         from docling.datamodel.pipeline_options import PdfPipelineOptions
         from docling.document_converter import DocumentConverter, PdfFormatOption
 
+        pdf_backend = None
+        try:
+            import docling_parse.pdf_parser  # noqa: F401
+        except (ImportError, OSError):
+            # Fallback when native docling_parse DLLs are blocked by host policy.
+            from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+
+            pdf_backend = PyPdfiumDocumentBackend
+
         opts = PdfPipelineOptions(
             artifacts_path=self._artifacts_path,
             accelerator_options=AcceleratorOptions(
@@ -198,9 +207,14 @@ class LocalDoclingTableAdapter:
             max_pages_in_flight=1,
             document_timeout=self._timeout_seconds,
         )
+        pdf_fmt = (
+            PdfFormatOption(pipeline_options=opts, backend=pdf_backend)
+            if pdf_backend is not None
+            else PdfFormatOption(pipeline_options=opts)
+        )
         self._converter = DocumentConverter(
             allowed_formats=[InputFormat.PDF],
-            format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)},
+            format_options={InputFormat.PDF: pdf_fmt},
         )
         return self._converter
 

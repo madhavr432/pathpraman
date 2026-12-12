@@ -45,27 +45,31 @@ def read_pdf_info(
     *,
     extract_text: bool = False,
     max_text_bytes: int | None = None,
+    max_text_pages: int | None = None,
 ) -> tuple[int, list[PageRect], list[str]]:
     """Verify PDF readability & password state; return (page_count, rects, page_texts)."""
-    reader = PdfReader(io.BytesIO(data))
-    if reader.is_encrypted:
-        raise PermissionError("Password protected PDF")
-    total_pages = len(reader.pages)
-    rects: list[PageRect] = []
-    texts: list[str] = []
-    text_bytes = 0
     pypdf_logger = logging.getLogger("pypdf")
     prev_level = pypdf_logger.level
     pypdf_logger.setLevel(logging.ERROR)
     try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            raise PermissionError("Password protected PDF")
+        total_pages = len(reader.pages)
+        rects: list[PageRect] = []
+        texts: list[str] = []
+        text_bytes = 0
         with apply_configuration(
             stream_parsing_work_maximum_count=50_000_000,
             xform_maximum_invocations_per_extraction=50_000,
         ):
-            for page in reader.pages:
+            for idx, page in enumerate(reader.pages, 1):
                 rect = _page_rect_from_pypdf(page)
                 rects.append(rect)
                 if extract_text:
+                    if max_text_pages is not None and idx > max_text_pages:
+                        texts.append("")
+                        continue
                     try:
                         txt = page.extract_text() or ""
                     except LimitReachedError:
@@ -76,9 +80,9 @@ def read_pdf_info(
                         if text_bytes > max_text_bytes:
                             raise ValueError("Extracted text limit")
                     texts.append(txt)
+        return total_pages, rects, texts
     finally:
         pypdf_logger.setLevel(prev_level)
-    return total_pages, rects, texts
 
 
 def get_pdf_page_rect(data: bytes, page_no: int) -> tuple[int, PageRect]:

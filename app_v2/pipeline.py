@@ -151,6 +151,7 @@ class MasterPipeline:
                                 match=re.fullmatch(r"page (\d+)",loc);page=int(match.group(1)) if match else None
                                 if page and Path(f["relative_path"]).suffix.lower()==".pdf":
                                     pdf_texts_by_file.setdefault(Path(f["relative_path"]).name,{})[page]=text
+                                if doc.get("status")=="cad_sheet_deferred":continue
                                 if page and not text.strip():empty.append(page)
                                 elif text.strip():index(fid,text,loc,page)
                                 elif "candidate" in doc:index(fid,js(doc["candidate"]),loc,section="unverified_boq_candidate")

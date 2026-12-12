@@ -571,7 +571,7 @@ def run_cad_cropbox_and_vlm(
             _, data = verified_bytes(db, run_id, fid)
             scan = detect_mirrored_or_raster_pages(
                 data,
-                max_pages=12 if len(data) > 50 * 1024 * 1024 else None,
+                max_pages=min(4, max(1, vlm_budget_left)) if len(data) > 50 * 1024 * 1024 else None,
             )
         except Exception:
             warnings("CAD/PDF inspection skipped on unreadable file")

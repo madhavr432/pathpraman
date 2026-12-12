@@ -61,7 +61,8 @@ class LocalIngestion:
                 if ext not in (".pdf",".xlsx",".pptx",".kmz",".kml"): raise ValueError("Unsupported file format")
                 docs=[]; rows={}; warnings=[]; totals={}
                 if ext==".pdf":
-                    try: total_pages,_,texts=read_pdf_info(data,extract_text=True,max_text_bytes=MAX_TEXT)
+                    cad_cap = 4 if len(data) > 50 * 1024 * 1024 else None
+                    try: total_pages,_,texts=read_pdf_info(data,extract_text=True,max_text_bytes=MAX_TEXT,max_text_pages=cad_cap)
                     except PermissionError as exc: raise ProtectedFile("Password protected PDF") from exc
                     if total_pages>1500: raise ValueError("Page limit")
                     if f["page_count"] is not None and f["page_count"]!=total_pages: raise ValueError("Page count mismatch")
@@ -72,16 +73,20 @@ class LocalIngestion:
                     )
                     missing=0
                     for i,text in enumerate(texts,1):
+                        if cad_cap is not None and i > cad_cap:
+                            docs.append({"locator":f"page {i}","text":"","status":"cad_sheet_deferred"})
+                            continue
                         if not text.strip(): missing+=1
                         docs.append({"locator":f"page {i}","text":text,"status":"uncertain" if not text.strip() else "unverified"})
                     fname=Path(f["relative_path"]).name
-                    joined_head="\n".join(texts[:2]).lower()
+                    parse_pages=texts[:cad_cap] if cad_cap is not None else texts
+                    joined_head="\n".join(parse_pages[:2]).lower()
                     if "schedule b" in joined_head or "schedule_b" in fname.lower() or "schedule-b" in fname.lower():
-                        parsed=parse_schedule_b_pdf_pages(texts,fname,file_id=file_id)
+                        parsed=parse_schedule_b_pdf_pages(parse_pages,fname,file_id=file_id)
                     elif "schedule a" in joined_head or "schedule_a" in fname.lower() or "schedule-a" in fname.lower():
-                        parsed=parse_schedule_a_pdf_pages(texts,fname,file_id=file_id)
+                        parsed=parse_schedule_a_pdf_pages(parse_pages,fname,file_id=file_id)
                     else:
-                        parsed=parse_tcs_pdf_pages(texts,fname,file_id=file_id)
+                        parsed=parse_tcs_pdf_pages(parse_pages,fname,file_id=file_id)
                     candidates=[
                         {**r,"extraction_status":"unverified" if r["extraction_status"]=="verified" else "uncertain"}
                         for r in parsed["schedule_rows"]
@@ -94,6 +99,9 @@ class LocalIngestion:
                     if tcs_candidates:
                         rows["tcs_rows"]=tcs_candidates
                     totals.update(pages=total_pages,empty_text_pages=missing,schedule_candidates=len(candidates),tcs_candidates=len(tcs_candidates))
+                    if cad_cap is not None and total_pages > cad_cap:
+                        totals["cad_deferred_pages"]=total_pages-cad_cap
+                        warnings.append(f"Large CAD PDF (>50 MiB): extracted first {cad_cap} pages cleanly; remaining {total_pages-cad_cap} A1 sheets require targeted CropBox/visual review")
                     warnings.append("Native text only; visual tables/OCR and alignment context require review")
                 elif ext==".xlsx":
                     import openpyxl
@@ -107,18 +115,20 @@ class LocalIngestion:
                         cand=list(candidates(w,c,max_rows=50000))
                         # Unknown units make these unsuitable for normalized numerical rows.
                         docs.extend({"locator":r["source_locator"],"candidate":r} for r in cand)
-                        errors=[]
+                        errors=[]; sheet_row_caps={}
                         for s in c:
-                            for row in s.iter_rows():
-                                for cell in row:
-                                    if cell.data_type=="e":
-                                        errors.append(dict(file_id=file_id,sheet_name=s.title,row_ref=cell.coordinate,source_locator=s.title+"!"+cell.coordinate,formula_status=cell.value,raw={"record_kind":"cached_error","sheet_state":s.sheet_state},extraction_status="verified"))
+                            sheet_row_caps[s.title]=max(5000,max((r for r,_ in s._cells),default=0)+500)
+                            for (_,_),cell in sorted(s._cells.items()):
+                                if cell.data_type=="e":
+                                    errors.append(dict(file_id=file_id,sheet_name=s.title,row_ref=cell.coordinate,source_locator=s.title+"!"+cell.coordinate,formula_status=cell.value,raw={"record_kind":"cached_error","sheet_state":s.sheet_state},extraction_status="verified"))
                         normal_count=len(errors); normal_keys={(r["sheet_name"],r["row_ref"]) for r in errors}
                         stream=openpyxl.load_workbook(io.BytesIO(data),read_only=True,data_only=True,keep_links=False)
                         extra=0
                         try:
                             for s in stream:
-                                for row in s.iter_rows():
+                                row_cap=sheet_row_caps.get(s.title,5000)
+                                for r_idx,row in enumerate(s.iter_rows(),1):
+                                    if r_idx>row_cap: break
                                     for cell in row:
                                         if cell.data_type!="e" or (s.title,cell.coordinate) in normal_keys: continue
                                         extra+=1

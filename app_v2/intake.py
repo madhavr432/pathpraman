@@ -16,7 +16,8 @@ from dpr_database_v2.backend.app.db.common import path_in, safe_relative
 
 SUPPORTED_UPLOAD_EXTENSIONS = frozenset({".pdf", ".xlsx", ".pptx", ".kmz", ".kml", ".tif", ".tiff", ".zip"})
 SUPPORTED_ARCHIVE_INNER_EXTENSIONS = frozenset({".pdf", ".xlsx", ".pptx", ".kmz", ".kml", ".tif", ".tiff"})
-MAX_UPLOAD_BYTES = 512 * 1024 * 1024  # 512 MiB per file (fits 356 MB Plan & Profile PDF)
+MAX_UPLOAD_BYTES = 512 * 1024 * 1024  # 512 MiB per non-archive file (fits 356 MB Plan & Profile PDF)
+MAX_ZIP_UPLOAD_BYTES = 1024 * 1024 * 1024  # 1 GiB per .zip DPR package (fits 626 MB Plan & Profile ZIP)
 MAX_ZIP_EXPANDED_BYTES = 1024 * 1024 * 1024  # 1 GiB safe zip expansion budget
 _SAFE_STEM_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -151,6 +152,11 @@ async def store_uploaded_file(
     """Read bounded upload bytes, hash server-side, write exclusively under uploads/, and register."""
     db.get_run(run_id)
     original_name, safe_stem, ext = _validate_original_filename(upload.filename)
+    effective_max = (
+        max(max_bytes, MAX_ZIP_UPLOAD_BYTES)
+        if ext == ".zip" and max_bytes >= MAX_UPLOAD_BYTES
+        else max_bytes
+    )
 
     chunks: list[bytes] = []
     total = 0
@@ -159,7 +165,7 @@ async def store_uploaded_file(
         if not chunk:
             break
         total += len(chunk)
-        if total > max_bytes:
+        if total > effective_max:
             raise UploadTooLargeError("Uploaded file exceeds maximum allowed size")
         chunks.append(chunk)
 

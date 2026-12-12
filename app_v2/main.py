@@ -464,14 +464,19 @@ def create_app(
         description="Local fail-closed FastAPI integration for dpr_database_v2.",
         lifespan=lifespan,
     )
+    single_limit = (
+        max(resolved_max_upload, 1024 * 1024 * 1024) + 256 * 1024
+        if resolved_max_upload >= 512 * 1024 * 1024
+        else resolved_max_upload + 65_536
+    )
     batch_limit = (
-        1024 * 1024 * 1024 + 256 * 1024
+        1536 * 1024 * 1024
         if resolved_max_upload >= 512 * 1024 * 1024
         else max(resolved_max_upload * 2, resolved_max_upload + 65_536)
     )
     app.add_middleware(
         LocalSecurityMiddleware,
-        max_upload_request_bytes=resolved_max_upload + 65_536,
+        max_upload_request_bytes=single_limit,
         max_batch_upload_request_bytes=batch_limit,
     )
 

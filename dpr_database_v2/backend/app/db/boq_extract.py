@@ -27,8 +27,10 @@ def candidates(formulas,cached,*,max_rows=50000):
     for sheet,hs in grouped.items():
         hs.sort(key=lambda h:h["header_row"]); src=formulas[sheet]; values=cached[sheet]
         for i,h in enumerate(hs):
-            cols=h["columns"]; end=hs[i+1]["header_row"]-1 if i+1<len(hs) else values.max_row
+            cols=h["columns"]; sparse_end=max((r for r,_ in values._cells),default=0) if values._cells else values.max_row
+            end=min(hs[i+1]["header_row"]-1 if i+1<len(hs) else sparse_end, sparse_end)
             for row in range(h["header_row"]+1,end+1):
+                if (row,cols["quantity"]) not in values._cells or (row,cols["rate"]) not in values._cells or (row,cols["amount"]) not in values._cells: continue
                 q,r,a=(values.cell(row,cols[k]).value for k in ("quantity","rate","amount"))
                 if not all(numeric(v) for v in (q,r,a)): continue
                 loc={k:get_column_letter(c)+str(row) for k,c in cols.items()}

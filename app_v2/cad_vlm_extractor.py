@@ -252,13 +252,19 @@ def _has_large_technical_figure(
 
 def extract_cropbox_clipped_text(pdf_bytes: bytes, page_no: int) -> dict[str, Any]:
     """Extract text on 1-based page_no discarding coordinates outside the page CropBox."""
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    if reader.is_encrypted:
-        raise PermissionError("Password protected PDF")
-    total_pages = len(reader.pages)
-    if page_no < 1 or page_no > total_pages:
-        raise ValueError("Requested page exceeds PDF page count")
-    return _extract_page_cropbox(reader.pages[page_no - 1], page_no)
+    pypdf_logger = logging.getLogger("pypdf")
+    prev_level = pypdf_logger.level
+    pypdf_logger.setLevel(logging.ERROR)
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        if reader.is_encrypted:
+            raise PermissionError("Password protected PDF")
+        total_pages = len(reader.pages)
+        if page_no < 1 or page_no > total_pages:
+            raise ValueError("Requested page exceeds PDF page count")
+        return _extract_page_cropbox(reader.pages[page_no - 1], page_no)
+    finally:
+        pypdf_logger.setLevel(prev_level)
 
 
 def _find_mirrored_tokens(text: str) -> list[str]:
@@ -337,6 +343,21 @@ def _validate_loopback_endpoint(endpoint: str) -> str:
     return endpoint
 
 
+def _bound_vlm_image_bytes(image_bytes: bytes, max_side: int = 1280) -> bytes:
+    """Downscale oversized PNGs safely before Ollama VLM inference while passing non-image test blobs untouched."""
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            if max(img.size) <= max_side:
+                return image_bytes
+            resized = img.copy()
+            resized.thumbnail((max_side, max_side))
+            out = io.BytesIO()
+            resized.save(out, format="PNG")
+            return out.getvalue()
+    except Exception:
+        return image_bytes
+
+
 class LocalOllamaVLMClient:
     """Lightweight offline-safe local Ollama client enforcing 6 GB VRAM bounds."""
 
@@ -347,7 +368,7 @@ class LocalOllamaVLMClient:
         vlm_model: str = DEFAULT_VLM_MODEL,
         text_model: str = DEFAULT_TEXT_MODEL,
         num_ctx: int = DEFAULT_NUM_CTX,
-        timeout: float = 30.0,
+        timeout: float = 90.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.endpoint = _validate_loopback_endpoint(endpoint)
@@ -432,16 +453,17 @@ class LocalOllamaVLMClient:
         image_bytes: bytes,
         *,
         prompt: str = (
-            "Transcribe all visible labels, chainages, dimensions, and table values verbatim. "
-            "Do not infer or invent missing numbers."
+            "Read ONLY the text, dimensions, and numbers visibly printed in this image verbatim. "
+            "List only what is actually written. Never guess or fill missing fields."
         ),
         model: str | None = None,
     ) -> dict[str, Any]:
         """Run bounded VLM extraction on a single targeted page/crop image."""
+        bounded = _bound_vlm_image_bytes(image_bytes)
         return self.generate(
             prompt=prompt,
             model=model or self.vlm_model,
-            images=[image_bytes],
+            images=[bounded],
         )
 
     def normalize_label(
