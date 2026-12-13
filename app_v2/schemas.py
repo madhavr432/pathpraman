@@ -109,6 +109,12 @@ class FindingDecisionRequest(BoundedModel):
     comment: str | None = Field(default=None, max_length=2000)
 
 
+class BulkFindingDecisionRequest(BoundedModel):
+    finding_ids: list[str] = Field(..., min_length=1, max_length=2000)
+    decision: Literal["confirm", "dismiss", "needs_info"]
+    comment: str | None = Field(default=None, max_length=2000)
+
+
 class RevalidationStatusRequest(BoundedModel):
     status: Literal["running", "completed", "failed"]
     result_finding_id: str | None = Field(default=None, max_length=128)
@@ -212,18 +218,19 @@ class MasterPipelineRequest(BoundedModel):
     file_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
     ocr: bool = True
     semantic: bool = True
-    max_ocr_pages: int = Field(default=10, ge=0, le=50)
-    max_passages: int = Field(default=100, ge=0, le=1000)
+    max_ocr_pages: int | None = Field(default=None, ge=0, le=500)
+    max_passages: int | None = Field(default=None, ge=0, le=5000)
     schedule_pairs: list[ScheduleCompareRequest] = Field(default_factory=list, max_length=30)
     rule_targets: list[PipelineRuleTarget] = Field(default_factory=list, max_length=50)
     gis_checks: list[GISCheckRequest] = Field(default_factory=list, max_length=20)
     visual_tables: list[VisualTableTarget] = Field(default_factory=list, max_length=10)
     max_findings: int = Field(default=2000, ge=1, le=2000)
     audit_profile: Literal["standard", "full_dpr"] = "standard"
+    cad_depth: Literal["standard", "exhaustive"] = "standard"
     hygiene: bool = False
     cad_vlm: bool = False
     seed_curated_rules: bool = False
-    max_vlm_pages: int = Field(default=5, ge=0, le=50)
+    max_vlm_pages: int | None = Field(default=None, ge=0, le=100)
 
 
 class RasterReviewRequest(BoundedModel):

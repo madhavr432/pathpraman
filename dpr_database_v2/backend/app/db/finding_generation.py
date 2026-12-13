@@ -66,8 +66,27 @@ class FindingsGenerator:
                     skipped+=1;continue
                 check=r["check_id"]
                 title="Engineering comparison requires review";domain="engineering"
+                description="Stored comparison indicates a difference. Review original evidence and assumptions. No engineering approval or financial impact inferred."
+                suggested_action="Verify source location and applicable context before deciding."
                 if check=="cost_cached_error_v1":
-                    title="Cached spreadsheet error";domain="cost"
+                    domain="cost"
+                    raw_err=parse(r["left_value"])
+                    tokens=[]
+                    if isinstance(raw_err,list):
+                        for item in raw_err:
+                            if isinstance(item,dict) and item.get("error"):
+                                tok=str(item["error"])
+                                if tok not in tokens: tokens.append(tok)
+                    elif raw_err:
+                        tokens.append(str(raw_err))
+                    tok_label=", ".join(tokens) if tokens else "formula error"
+                    loc_label=str(left.get("locator") or "workbook cell")
+                    title=f"Cached spreadsheet error ({tok_label}) at {loc_label}"
+                    description=(
+                        f"Submitted Excel cell {loc_label} contains cached error {tok_label}; "
+                        "downstream totals/calculations are unreliable until repaired in the source workbook."
+                    )
+                    suggested_action=f"Repair the broken formula ({tok_label}) at {loc_label} in the consultant workbook before accepting totals."
                 elif check.startswith("cost_"):
                     title="Cost arithmetic discrepancy";domain="cost"
                 elif check.startswith("schedule_"):
@@ -76,8 +95,7 @@ class FindingsGenerator:
                     title="Registered rule comparison difference";domain="standards"
                 elif check.startswith("geometry_"):
                     title="Geometry consistency difference";domain="geometry"
-                description="Stored comparison indicates a difference. Review original evidence and assumptions. No engineering approval or financial impact inferred."
-                f=dict(run_id=run_id,domain=domain,severity="advisory",tier="tier_1",status="needs_review",title=title,description=description,rule_or_method="comparison:"+cid+" "+r["method"],suggested_action="Verify source location and applicable context before deciding.",applicability_assumptions="Automated comparison, pending officer review")
+                f=dict(run_id=run_id,domain=domain,severity="advisory",tier="tier_1",status="needs_review",title=title,description=description,rule_or_method="comparison:"+cid+" "+r["method"],suggested_action=suggested_action,applicability_assumptions="Automated comparison, pending officer review")
                 if check.startswith("rule_numeric_v1:"):
                     rid=right.get("requirement_id")
                     if rid and db.op.rows("SELECT requirement_id FROM requirements WHERE run_id=? AND requirement_id=?",(run_id,rid)):

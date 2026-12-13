@@ -7,14 +7,19 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Download,
+  ExternalLink,
+  Eye,
   FileText,
   FolderOpen,
-  Image as ImageIcon,
+  History,
   Layers,
   Loader2,
   Play,
+  Plus,
   RefreshCw,
   Route as RoadIcon,
+  Scale,
+  Search,
   Upload,
 } from 'lucide-react';
 import {
@@ -25,11 +30,19 @@ import {
   type DprFile,
   type Finding,
   type Job,
+  type JudgementItem,
+  type OllamaStatusResponse,
+  type RevisionDiffResponse,
   type Row,
   type RulebookResponse,
   type Run,
+  type RunOverview,
   type RunSummary,
 } from '../api';
+import { FindingEvidencePanel } from './FindingEvidencePanel';
+import { FloatingChatbot } from './FloatingChatbot';
+import { RunDiagnosticsView } from './RunDiagnosticsView';
+import { StandardsLibraryView } from './StandardsLibraryView';
 
 interface DprReviewWorkbenchProps {
   api: Api;
@@ -55,6 +68,52 @@ function formatBytes(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function formatFileStatus(status?: string): { label: string; cls: string } {
+  const s = (status || 'queued').toLowerCase();
+  if (s === 'processed') {
+    return {
+      label: 'Processed (Verified)',
+      cls: 'bg-success-container text-on-success-container border-success/30',
+    };
+  }
+  if (s === 'uncertain') {
+    return {
+      label: 'Extracted — Review Required',
+      cls: 'bg-secondary-container text-on-secondary-container border-secondary/30',
+    };
+  }
+  if (s === 'failed' || s === 'protected' || s === 'error') {
+    return {
+      label: s === 'protected' ? 'Protected (Locked)' : 'Failed',
+      cls: 'bg-error-container text-error border-error/30',
+    };
+  }
+  return {
+    label: status || 'Queued',
+    cls: 'bg-surface-container-low text-on-surface-variant border-outline-variant',
+  };
+}
+
+function summarizeFileMetrics(summary?: Record<string, unknown>): string[] {
+  if (!summary) return [];
+  const tags: string[] = [];
+  const add = (key: string, label: string) => {
+    const val = summary[key];
+    if (typeof val === 'number' && val > 0) tags.push(`${val.toLocaleString()} ${label}`);
+  };
+  add('pages', 'pages');
+  add('sheets', 'sheets');
+  add('slides', 'slides');
+  add('schedule_candidates', 'schedule rows');
+  add('tcs_candidates', 'TCS rows');
+  add('boq_candidates', 'BOQ rows');
+  add('cached_errors', 'cached Excel errors');
+  add('line_candidates', 'KMZ segments');
+  return tags;
+}
+
+const SEVERITY_ORDER: Record<string, number> = { critical: 0, major: 1, minor: 2, advisory: 3 };
+
 function severityBadgeClass(severity?: string): string {
   const s = (severity || '').toLowerCase();
   if (s === 'critical') return 'bg-error-container text-error border-error/30';
@@ -63,12 +122,48 @@ function severityBadgeClass(severity?: string): string {
   return 'bg-surface-container-low text-on-surface-variant border-outline-variant';
 }
 
+const HEX_UPLOAD_PREFIX_RE = /(?:uploads[/\\])?[a-f0-9]{16}_/gi;
+const EXCEL_ERR_TOKEN_RE = /#(?:REF!|N\/A|DIV\/0!|VALUE!|NAME\?|NUM!|NULL!|SPILL!|CALC!)/;
+
+function cleanDisplayText(raw?: unknown): string {
+  return String(raw ?? '').replace(HEX_UPLOAD_PREFIX_RE, '');
+}
+
+function isCachedExcelFinding(f: Finding): boolean {
+  const method = String(f.rule_or_method || '');
+  const title = String(f.title || '');
+  return method.includes('cost_cached_error_v1') || title.startsWith('Cached spreadsheet error');
+}
+
+function extractExcelErrorToken(f: Finding): string {
+  const src0 = Array.isArray(f.sources) && f.sources.length > 0 ? f.sources[0] : undefined;
+  const candidates = [src0?.extracted_value, f.title, f.description];
+  for (const c of candidates) {
+    if (c == null) continue;
+    const m = EXCEL_ERR_TOKEN_RE.exec(String(c));
+    if (m) return m[0];
+  }
+  return 'formula error';
+}
+
+interface ExcelErrorGroup {
+  key: string;
+  workbook: string;
+  sheet: string;
+  token: string;
+  items: Finding[];
+  samples: string[];
+  pendingCount: number;
+}
+
 export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
   api,
   user,
   onBackToHome,
   onSignOut,
 }) => {
+  const [workspaceMode, setWorkspaceMode] = useState<'history' | 'setup' | 'review' | 'rules'>('history');
+  const [reviewSubTab, setReviewSubTab] = useState<'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement'>('pending');
   const [step, setStep] = useState<StepId>(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -76,9 +171,12 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
 
   // Run management
   const [runs, setRuns] = useState<Run[]>([]);
+  const [runsOverview, setRunsOverview] = useState<RunOverview[]>([]);
   const [activeRunId, setActiveRunId] = useState('');
   const [newProjectName, setNewProjectName] = useState('');
   const [newPackageMode, setNewPackageMode] = useState<'Unknown' | 'HAM' | 'EPC'>('Unknown');
+  const [newRevisionLabel, setNewRevisionLabel] = useState('R1');
+  const [newParentRunId, setNewParentRunId] = useState<string | null>(null);
 
   // Step 1: Rulebooks
   const [rulebook, setRulebook] = useState<RulebookResponse | null>(null);
@@ -117,6 +215,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
   // Step 4: Validation Pipeline
   const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
   const [auditProfile, setAuditProfile] = useState<'full_dpr' | 'standard'>('full_dpr');
+  const [cadDepth, setCadDepth] = useState<'standard' | 'exhaustive'>('standard');
   const [optOcr, setOptOcr] = useState(true);
   const [optSemantic, setOptSemantic] = useState(true);
   const [optHygiene, setOptHygiene] = useState(true);
@@ -125,13 +224,21 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
   const [job, setJob] = useState<Job | null>(null);
   const [pipelineStatus, setPipelineStatus] = useState<Row | null>(null);
 
-  // Step 5: Findings & Exports
+  // Step 5 / Officer Review Workspace
   const [findings, setFindings] = useState<Finding[]>([]);
   const [comparisons, setComparisons] = useState<Row[]>([]);
+  const [judgementItems, setJudgementItems] = useState<JudgementItem[]>([]);
+  const [revisionDiff, setRevisionDiff] = useState<RevisionDiffResponse | null>(null);
+  const [ollamaStatus, setOllamaStatus] = useState<OllamaStatusResponse | null>(null);
+  const [judgementNote, setJudgementNote] = useState('');
   const [severityFilter, setSeverityFilter] = useState<string>('all');
+  const [tierFilter, setTierFilter] = useState<'all' | 'tier_1' | 'tier_2'>('all');
+  const [findingQuery, setFindingQuery] = useState('');
+  const [groupExcelErrors, setGroupExcelErrors] = useState<boolean>(true);
+  const [expandedExcelGroups, setExpandedExcelGroups] = useState<Record<string, boolean>>({});
+  const [evidenceOpenIds, setEvidenceOpenIds] = useState<Record<string, boolean>>({});
+  const [visibleCount, setVisibleCount] = useState<number>(50);
   const [decisionComment, setDecisionComment] = useState('');
-  const [cropUrls, setCropUrls] = useState<Record<string, string>>({});
-  const [cropErrors, setCropErrors] = useState<Record<string, string>>({});
 
   const displayName = user ? user.full_name?.trim() || user.email.split('@')[0] : 'Officer';
 
@@ -152,11 +259,21 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
   // Load initial runs & rulebook catalog
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api.runs(), api.rulebook()])
-      .then(([runList, rb]) => {
+    Promise.all([
+      api.runs(),
+      api.rulebook(),
+      api.runsOverview().catch(() => [] as RunOverview[]),
+      api.ollamaStatus().catch(() => null),
+    ])
+      .then(([runList, rb, ov, ol]) => {
         if (cancelled) return;
         setRuns(runList);
         setRulebook(rb);
+        setRunsOverview(ov);
+        setOllamaStatus(ol);
+        if (runList.length === 0) {
+          setWorkspaceMode('setup');
+        }
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load initial workbench data');
@@ -168,13 +285,16 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
 
   async function refreshRunData(runId: string) {
     if (!runId) return;
-    const [fileList, compList, sum, reqs, findList, compRows] = await Promise.all([
+    const [fileList, compList, sum, reqs, findList, compRows, judgList, ov, rDiff] = await Promise.all([
       api.files(runId),
       api.completeness(runId).catch(() => [] as CompletenessItem[]),
       api.summary(runId).catch(() => null),
       api.requirements(runId).catch(() => [] as Row[]),
       api.findings(runId).catch(() => [] as Finding[]),
       api.comparisons(runId).catch(() => [] as Row[]),
+      api.judgement(runId).catch(() => [] as JudgementItem[]),
+      api.runsOverview().catch(() => [] as RunOverview[]),
+      api.revisionDiff(runId).catch(() => null),
     ]);
     setFiles(fileList);
     setSelectedFileIds(fileList.map((f) => f.file_id));
@@ -183,6 +303,9 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
     setSavedRequirements(reqs);
     setFindings(findList);
     setComparisons(compRows);
+    setJudgementItems(judgList);
+    setRevisionDiff(rDiff);
+    if (ov.length > 0) setRunsOverview(ov);
     try {
       const secs = await api.analytical(runId, 'extracted_sections');
       setExtractedSections(secs);
@@ -197,17 +320,25 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
     }
   }
 
-  async function selectRun(runId: string) {
+  async function selectRun(
+    runId: string,
+    targetMode?: 'history' | 'setup' | 'review' | 'rules',
+    targetSubTab?: 'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement'
+  ) {
     setActiveRunId(runId);
     setJob(null);
     setUploadReport('');
     setExtractOutputs({});
+    if (targetMode) setWorkspaceMode(targetMode);
+    if (targetSubTab) setReviewSubTab(targetSubTab);
     if (!runId) {
       setFiles([]);
       setCompleteness([]);
       setSummary(null);
       setFindings([]);
       setComparisons([]);
+      setJudgementItems([]);
+      setRevisionDiff(null);
       return;
     }
     await runAction(async () => {
@@ -221,11 +352,13 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
     if (!name) {
       throw new Error('Enter a Project Name to create a DPR review run, or select an existing run above.');
     }
-    const created = await api.create(name, newPackageMode);
+    const created = await api.create(name, newPackageMode, newRevisionLabel, newParentRunId);
     const updatedRuns = await api.runs();
     setRuns(updatedRuns);
     setActiveRunId(created.run_id);
     setNewProjectName('');
+    setNewRevisionLabel('R1');
+    setNewParentRunId(null);
     return created.run_id;
   }
 
@@ -256,22 +389,34 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
     };
   }, [api, activeRunId, job]);
 
-  // Cleanup crop object URLs
-  useEffect(() => {
-    return () => {
-      Object.values(cropUrls).forEach((url) => URL.revokeObjectURL(url));
-    };
-  }, [cropUrls]);
-
   const unreadableFiles = useMemo(
     () =>
-      files.filter(
-        (f) =>
-          ['failed', 'protected', 'error', 'uncertain'].includes(
-            String(f.ingestion_status || '').toLowerCase()
-          ) || Boolean(f.error_message)
+      files.filter((f) =>
+        ['failed', 'protected', 'error'].includes(String(f.ingestion_status || '').toLowerCase())
       ),
     [files]
+  );
+
+  const uncertainFiles = useMemo(
+    () =>
+      files.filter((f) => String(f.ingestion_status || '').toLowerCase() === 'uncertain'),
+    [files]
+  );
+
+  const pipelineFileSummaryById = useMemo(() => {
+    const map: Record<string, Record<string, unknown>> = {};
+    const pFiles = Array.isArray(pipelineStatus?.files) ? (pipelineStatus.files as Row[]) : [];
+    for (const pf of pFiles) {
+      if (typeof pf.file_id === 'string' && pf.summary && typeof pf.summary === 'object') {
+        map[pf.file_id] = pf.summary as Record<string, unknown>;
+      }
+    }
+    return map;
+  }, [pipelineStatus]);
+
+  const pipelineWarnings = useMemo(
+    () => (Array.isArray(pipelineStatus?.warnings) ? (pipelineStatus.warnings as string[]) : []),
+    [pipelineStatus]
   );
 
   const missingCompleteness = useMemo(
@@ -282,19 +427,119 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
     [completeness]
   );
 
+  const decisionBucketCounts = useMemo(() => {
+    let pending = 0;
+    let confirmed = 0;
+    let declined = 0;
+    for (const f of findings) {
+      const st = String(f.review_status || 'pending').toLowerCase();
+      if (st === 'confirmed' || st === 'edited') confirmed += 1;
+      else if (st === 'dismissed') declined += 1;
+      else pending += 1;
+    }
+    return { pending, confirmed, declined };
+  }, [findings]);
+
+  const bucketFilteredFindings = useMemo(() => {
+    if (reviewSubTab === 'confirmed') {
+      return findings.filter((f) => ['confirmed', 'edited'].includes(String(f.review_status || '').toLowerCase()));
+    }
+    if (reviewSubTab === 'declined') {
+      return findings.filter((f) => String(f.review_status || '').toLowerCase() === 'dismissed');
+    }
+    if (reviewSubTab === 'pending') {
+      return findings.filter((f) => !['confirmed', 'edited', 'dismissed'].includes(String(f.review_status || '').toLowerCase()));
+    }
+    return findings;
+  }, [findings, reviewSubTab]);
+
   const filteredFindings = useMemo(() => {
-    if (severityFilter === 'all') return findings;
-    return findings.filter((f) => String(f.severity || '').toLowerCase() === severityFilter);
-  }, [findings, severityFilter]);
+    const q = findingQuery.trim().toLowerCase();
+    const base = bucketFilteredFindings.filter((f) => {
+      if (severityFilter !== 'all' && String(f.severity || '').toLowerCase() !== severityFilter) {
+        return false;
+      }
+      if (tierFilter !== 'all' && String(f.tier || 'tier_1').toLowerCase() !== tierFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${f.finding_id} ${f.title || ''} ${f.description || ''} ${f.code_clause_ref || ''} ${f.domain || ''} ${JSON.stringify(f.sources || [])}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return [...base].sort(
+      (a, b) =>
+        (SEVERITY_ORDER[String(a.severity || 'advisory').toLowerCase()] ?? 9) -
+        (SEVERITY_ORDER[String(b.severity || 'advisory').toLowerCase()] ?? 9)
+    );
+  }, [bucketFilteredFindings, severityFilter, tierFilter, findingQuery]);
+
+  const totalCachedExcelCount = useMemo(
+    () => bucketFilteredFindings.filter((f) => isCachedExcelFinding(f)).length,
+    [bucketFilteredFindings]
+  );
+
+  const displayFindings = useMemo(() => {
+    if (!groupExcelErrors) return filteredFindings;
+    return filteredFindings.filter((f) => !isCachedExcelFinding(f));
+  }, [filteredFindings, groupExcelErrors]);
+
+  const excelErrorGroups = useMemo(() => {
+    if (!groupExcelErrors) return [] as ExcelErrorGroup[];
+    const matchingCached = filteredFindings.filter((f) => isCachedExcelFinding(f));
+    const map = new Map<string, ExcelErrorGroup>();
+    for (const f of matchingCached) {
+      const src0 = Array.isArray(f.sources) && f.sources.length > 0 ? f.sources[0] : undefined;
+      const locClean = cleanDisplayText(src0?.source_locator || f.source_locator || '');
+      let sheet = String(src0?.sheet_name || '').trim();
+      let cell = String(src0?.cell_ref || '').trim();
+      let workbook = locClean.includes(':') ? locClean.split(':', 1)[0].trim() : '';
+      if (!sheet && locClean.includes('!')) {
+        const afterColon = locClean.includes(':') ? locClean.split(':').slice(1).join(':').trim() : locClean;
+        const bangIdx = afterColon.indexOf('!');
+        if (bangIdx > 0) {
+          sheet = afterColon.slice(0, bangIdx).trim();
+          if (!cell) cell = afterColon.slice(bangIdx + 1).trim();
+        }
+      }
+      sheet = sheet || 'Workbook Sheet';
+      workbook = workbook || 'Submitted Workbook';
+      const token = extractExcelErrorToken(f);
+      const key = `${workbook}::${sheet}::${token}`;
+      let grp = map.get(key);
+      if (!grp) {
+        grp = { key, workbook, sheet, token, items: [], samples: [], pendingCount: 0 };
+        map.set(key, grp);
+      }
+      grp.items.push(f);
+      if (String(f.review_status || 'pending') === 'pending') grp.pendingCount += 1;
+      const sampleRef = cell ? `${sheet}!${cell}` : locClean;
+      if (sampleRef && grp.samples.length < 10 && !grp.samples.includes(sampleRef)) {
+        grp.samples.push(sampleRef);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.items.length - a.items.length);
+  }, [filteredFindings, groupExcelErrors]);
 
   const severityCounts = useMemo(() => {
     const counts: Record<string, number> = { critical: 0, major: 0, minor: 0, advisory: 0 };
-    for (const f of findings) {
+    for (const f of bucketFilteredFindings) {
       const s = String(f.severity || 'advisory').toLowerCase();
       counts[s] = (counts[s] || 0) + 1;
     }
     return counts;
-  }, [findings]);
+  }, [bucketFilteredFindings]);
+
+  const tierCounts = useMemo(() => {
+    let tier_1 = 0;
+    let tier_2 = 0;
+    for (const f of bucketFilteredFindings) {
+      if (String(f.tier || 'tier_1').toLowerCase() === 'tier_2') tier_2 += 1;
+      else tier_1 += 1;
+    }
+    return { tier_1, tier_2 };
+  }, [bucketFilteredFindings]);
 
   async function handleSaveRulebooks() {
     await runAction(async () => {
@@ -411,6 +656,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
       const started = await api.startPipeline(activeRunId, {
         file_ids: selectedFileIds.length ? selectedFileIds : undefined,
         audit_profile: auditProfile,
+        cad_depth: cadDepth,
         ocr: optOcr,
         semantic: optSemantic,
         hygiene: optHygiene,
@@ -422,33 +668,74 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
     });
   }
 
-  async function handleLoadCrop(findingId: string) {
-    if (!activeRunId) return;
-    setCropErrors((prev) => ({ ...prev, [findingId]: '' }));
-    try {
-      const blob = await api.fetchBlob(
-        `${runPath(activeRunId)}/findings/${encodeURIComponent(findingId)}/crop`
-      );
-      const url = URL.createObjectURL(blob);
-      setCropUrls((prev) => ({ ...prev, [findingId]: url }));
-    } catch (e) {
-      setCropErrors((prev) => ({
-        ...prev,
-        [findingId]: e instanceof Error ? e.message : 'Evidence crop unavailable for this finding.',
-      }));
-    }
-  }
-
   async function handleDecision(findingId: string, decision: 'confirm' | 'dismiss' | 'needs_info') {
     if (!activeRunId) return;
     await runAction(async () => {
       await api.decide(activeRunId, findingId, decision, decisionComment.trim());
       setDecisionComment('');
       await refreshRunData(activeRunId);
-      setNotice(`Recorded decision "${decision}" for finding.`);
+      setNotice(
+        decision === 'dismiss'
+          ? 'Finding moved to Declined.'
+          : decision === 'confirm'
+            ? 'Finding confirmed.'
+            : 'Marked as Needs Info.'
+      );
     });
   }
 
+  async function handleJudgementDecision(
+    itemId: string,
+    decision: 'reviewed' | 'needs_info' | 'clarification_required' | 'not_applicable'
+  ) {
+    if (!activeRunId) return;
+    await runAction(async () => {
+      await api.decideJudgement(activeRunId, itemId, decision, judgementNote.trim());
+      setJudgementNote('');
+      await refreshRunData(activeRunId);
+      setNotice(`Updated Tier-3 judgement item ${itemId}.`);
+    });
+  }
+
+  async function handleBulkDecision(
+    findingIds: string[],
+    decision: 'confirm' | 'dismiss',
+    sheetLabel: string
+  ) {
+    if (!activeRunId || !findingIds.length) return;
+    await runAction(async () => {
+      const res = await api.bulkDecide(
+        activeRunId,
+        findingIds,
+        decision,
+        decisionComment.trim() || `Bulk ${decision === 'dismiss' ? 'declined' : 'confirmed'} for Excel sheet ${sheetLabel}`
+      );
+      await refreshRunData(activeRunId);
+      setNotice(
+        `${decision === 'dismiss' ? 'Declined' : 'Confirmed'} ${res.updated_count} cell finding(s) in sheet "${sheetLabel}".`
+      );
+    });
+  }
+
+  function jumpToFinding(findingId: string) {
+    const found = findings.find((f) => f.finding_id === findingId);
+    setWorkspaceMode('review');
+    if (found) {
+      const st = String(found.review_status || 'pending').toLowerCase();
+      if (st === 'confirmed' || st === 'edited') setReviewSubTab('confirmed');
+      else if (st === 'dismissed') setReviewSubTab('declined');
+      else setReviewSubTab('pending');
+      if (isCachedExcelFinding(found)) setGroupExcelErrors(false);
+    } else {
+      setReviewSubTab('pending');
+    }
+    setSeverityFilter('all');
+    setTierFilter('all');
+    setFindingQuery(findingId);
+    setEvidenceOpenIds((prev) => ({ ...prev, [findingId]: true }));
+  }
+
+  const activeRun = runs.find((r) => r.run_id === activeRunId) || null;
   const jobRunning = Boolean(job && ['queued', 'running'].includes(job.status));
 
   return (
@@ -475,7 +762,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                   PATHPRAMAN DPR Review Workbench
                 </h1>
                 <p className="text-[11px] text-primary-container leading-tight">
-                  Advisory engineering validation — human sign-off required
+                  Officer decision workspace — IRC / MoRTH rules, failure diagnostics &amp; evidence previews
                 </p>
               </div>
             </div>
@@ -486,7 +773,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
               aria-label="Select existing DPR review run"
               value={activeRunId}
               disabled={busy}
-              onChange={(e) => void selectRun(e.target.value)}
+              onChange={(e) => void selectRun(e.target.value, e.target.value ? 'review' : 'setup')}
               className="bg-primary-navy-soft text-on-primary border border-on-primary/25 rounded-sm px-3 py-1.5 text-[12px] max-w-[240px]"
             >
               <option value="">New DPR Review Run</option>
@@ -509,35 +796,94 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
           </div>
         </div>
 
-        {/* 5-Step Flow Bar */}
+        {/* Primary Officer Sections Nav */}
         <nav
-          aria-label="DPR Review workflow steps"
+          aria-label="Officer workspace sections"
           className="bg-surface text-on-surface border-b border-outline-variant"
         >
-          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 flex overflow-x-auto gap-1 py-2">
-            {STEPS.map((s) => {
-              const active = step === s.id;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setStep(s.id)}
-                  className={`px-3 py-2 rounded-sm text-[12px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-primary text-on-primary'
-                      : 'text-on-surface-variant hover:bg-surface-container-low'
-                  }`}
-                >
-                  <span className="hidden md:inline">{s.label}</span>
-                  <span className="md:hidden">{s.id}. {s.shortLabel}</span>
-                </button>
-              );
-            })}
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2 py-2">
+            <div className="flex overflow-x-auto gap-1">
+              <button
+                type="button"
+                onClick={() => setWorkspaceMode('history')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm text-[12px] sm:text-[13px] font-semibold whitespace-nowrap cursor-pointer ${
+                  workspaceMode === 'history'
+                    ? 'bg-primary text-on-primary'
+                    : 'text-on-surface-variant hover:bg-surface-container-low'
+                }`}
+              >
+                <History className="w-4 h-4" aria-hidden="true" />
+                <span>Previous DPR Reviews ({runsOverview.length || runs.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceMode('rules')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm text-[12px] sm:text-[13px] font-semibold whitespace-nowrap cursor-pointer ${
+                  workspaceMode === 'rules'
+                    ? 'bg-primary text-on-primary'
+                    : 'text-on-surface-variant hover:bg-surface-container-low'
+                }`}
+              >
+                <BookOpen className="w-4 h-4" aria-hidden="true" />
+                <span>IRC &amp; MoRTH Rules Library</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWorkspaceMode('setup');
+                  if (step === 5) setStep(2);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm text-[12px] sm:text-[13px] font-semibold whitespace-nowrap cursor-pointer ${
+                  workspaceMode === 'setup'
+                    ? 'bg-primary text-on-primary'
+                    : 'text-on-surface-variant hover:bg-surface-container-low'
+                }`}
+              >
+                <Upload className="w-4 h-4" aria-hidden="true" />
+                <span>Upload &amp; Run Validations</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWorkspaceMode('review');
+                  setStep(5);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm text-[12px] sm:text-[13px] font-semibold whitespace-nowrap cursor-pointer ${
+                  workspaceMode === 'review'
+                    ? 'bg-primary text-on-primary'
+                    : 'text-on-surface-variant hover:bg-surface-container-low'
+                }`}
+              >
+                <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  Review &amp; Fails{activeRun ? `: ${activeRun.project_name || 'Active Run'}` : ''}
+                </span>
+              </button>
+            </div>
+
+            {workspaceMode === 'setup' && (
+              <div className="flex overflow-x-auto gap-1">
+                {STEPS.filter((s) => s.id !== 5).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setStep(s.id)}
+                    className={`px-2.5 py-1 rounded-sm text-[11.5px] font-semibold whitespace-nowrap border cursor-pointer ${
+                      step === s.id
+                        ? 'bg-secondary text-on-secondary border-secondary'
+                        : 'bg-white text-primary border-outline-variant'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </nav>
       </header>
 
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-5 pb-20">
         {error && (
           <div role="alert" className="bg-error-container border border-error/30 text-error rounded p-3 text-[13px]">
             {error}
@@ -550,10 +896,171 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
           </div>
         )}
 
-        {/* Active Run Creation Bar when no run is selected */}
-        {!activeRunId && (
+        {/* VIEW 1: PREVIOUS DPR REVIEWS */}
+        {workspaceMode === 'history' && (
+          <section className="space-y-4">
+            <div className="bg-surface border border-outline-variant rounded p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-[18px] font-semibold text-primary flex items-center gap-2">
+                    <History className="w-5 h-5 text-secondary" aria-hidden="true" />
+                    <span>Previous DPR Reviews ({runsOverview.length || runs.length})</span>
+                  </h2>
+                  <p className="text-[13px] text-on-surface-variant mt-1">
+                    Select any past DPR audit to inspect OCR/Excel/calculation/AI failures, unprocessed CAD pages, or confirm/decline findings directly.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void selectRun('', 'setup');
+                    setStep(2);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-primary text-on-primary text-[13px] font-semibold cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span>Start New DPR Review</span>
+                </button>
+              </div>
+
+              {(runsOverview.length ? runsOverview : runs).length === 0 ? (
+                <div className="p-8 border border-outline-variant rounded text-center bg-background space-y-3">
+                  <p className="text-[14px] text-primary font-semibold">No DPR review runs saved yet.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorkspaceMode('setup');
+                      setStep(2);
+                    }}
+                    className="px-4 py-2 rounded-sm bg-primary text-on-primary text-[13px] font-semibold cursor-pointer"
+                  >
+                    Upload Your First DPR Package
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {(runsOverview.length > 0
+                    ? runsOverview
+                    : (runs.map((r) => ({
+                        ...r,
+                        file_count: 0,
+                        findings_total: 0,
+                        severity_counts: { critical: 0, major: 0, minor: 0, advisory: 0 },
+                        review_counts: { pending: 0, confirmed: 0, declined: 0 },
+                        cad_deferred_pages: 0,
+                        vlm_pages_deferred: 0,
+                      })) as RunOverview[])
+                  ).map((r) => (
+                    <div
+                      key={r.run_id}
+                      className={`border rounded p-4 bg-white space-y-3 ${
+                        activeRunId === r.run_id ? 'border-primary ring-1 ring-primary' : 'border-outline-variant'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="text-[16px] font-semibold text-primary">
+                            {r.project_name || 'Untitled DPR Review'}
+                          </div>
+                          <div className="text-[12px] text-on-surface-variant">
+                            Mode: <strong>{r.package_mode || 'Unknown'}</strong> &middot; Rev:{' '}
+                            <strong>{String(r.revision_label || 'R1')}</strong> &middot; {r.file_count} files &middot;{' '}
+                            {r.created_at ? new Date(r.created_at).toLocaleDateString() : ''}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px] font-semibold">
+                          {r.status || 'created'}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                        <span className="px-2 py-0.5 rounded-sm bg-error-container text-error border border-error/30">
+                          Critical: {r.severity_counts.critical}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-sm bg-warning-container text-warning border border-warning/30">
+                          Major: {r.severity_counts.major}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-sm bg-surface-container-high text-primary border border-outline-variant">
+                          Minor: {r.severity_counts.minor}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-sm bg-surface-container-low text-on-surface-variant border border-outline-variant">
+                          Advisory: {r.severity_counts.advisory}
+                        </span>
+                      </div>
+
+                      <div className="text-[12px] text-on-surface-variant flex flex-wrap gap-3">
+                        <span>Needs Review: <strong className="text-primary">{r.review_counts.pending}</strong></span>
+                        <span>Confirmed: <strong className="text-secondary">{r.review_counts.confirmed}</strong></span>
+                        <span>Declined: <strong className="text-primary">{r.review_counts.declined}</strong></span>
+                        {(r.cad_deferred_pages > 0 || r.vlm_pages_deferred > 0) && (
+                          <span className="text-warning font-medium">
+                            Unprocessed CAD/VLM: {r.cad_deferred_pages + r.vlm_pages_deferred} pages
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void selectRun(r.run_id, 'review', 'pending')}
+                          className="px-3 py-1.5 rounded-sm bg-primary text-on-primary text-[12px] font-semibold cursor-pointer"
+                        >
+                          Open Review ({r.review_counts.pending} pending)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void selectRun(r.run_id, 'review', 'diagnostics')}
+                          className="px-3 py-1.5 rounded-sm border border-outline-variant bg-surface-container-low text-primary text-[12px] font-semibold cursor-pointer"
+                        >
+                          Fails &amp; Unprocessed
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void selectRun(r.run_id, 'setup')}
+                          className="px-3 py-1.5 rounded-sm border border-outline-variant bg-white text-primary text-[12px] font-semibold cursor-pointer"
+                        >
+                          Files / Re-Run
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextMode =
+                              r.package_mode === 'HAM' || r.package_mode === 'EPC' ? r.package_mode : 'Unknown';
+                            setNewProjectName(r.project_name || '');
+                            setNewPackageMode(nextMode);
+                            setNewRevisionLabel(r.revision_label === 'R2' ? 'R3' : 'R2');
+                            setNewParentRunId(r.run_id);
+                            void selectRun('', 'setup');
+                            setStep(2);
+                            setNotice(`Creating revised DPR linked to ${r.project_name || r.run_id} (${r.revision_label || 'R1'}).`);
+                          }}
+                          className="px-3 py-1.5 rounded-sm border border-secondary/40 bg-secondary-container/40 text-primary text-[12px] font-semibold cursor-pointer"
+                        >
+                          Upload Revised DPR (R2)
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* VIEW 2: IRC & MoRTH RULES LIBRARY */}
+        {workspaceMode === 'rules' && <StandardsLibraryView api={api} />}
+
+        {/* Active Run Creation Bar when in setup and no run is selected */}
+        {workspaceMode === 'setup' && !activeRunId && (
           <section className="bg-surface border border-outline-variant rounded p-4 space-y-3">
-            <h2 className="text-[15px] font-semibold text-primary">Create or Select a DPR Review Run</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold text-primary">Create or Select a DPR Review Run</h2>
+              {newParentRunId && (
+                <span className="px-2.5 py-0.5 rounded-sm bg-secondary-container text-on-secondary-container text-[11.5px] font-semibold">
+                  Revision {newRevisionLabel} linked to prior run {newParentRunId.slice(0, 8)}...
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <input
                 type="text"
@@ -585,7 +1092,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
         )}
 
         {/* STEP 1: Rulebooks & Standards */}
-        {step === 1 && (
+        {workspaceMode === 'setup' && step === 1 && (
           <section className="space-y-5">
             <div className="bg-surface border border-outline-variant rounded p-5 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -737,7 +1244,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
         )}
 
         {/* STEP 2: Upload Individual Files or ZIP */}
-        {step === 2 && (
+        {workspaceMode === 'setup' && step === 2 && (
           <section className="bg-surface border border-outline-variant rounded p-5 space-y-4">
             <div>
               <h2 className="text-[18px] font-semibold text-primary flex items-center gap-2">
@@ -878,7 +1385,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
         )}
 
         {/* STEP 3: Inventory, TOC/Sections & Missing/Unreadable Files */}
-        {step === 3 && (
+        {workspaceMode === 'setup' && step === 3 && (
           <section className="space-y-5">
             <div className="bg-surface border border-outline-variant rounded p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -967,14 +1474,15 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                       <th className="p-2.5">File Name</th>
                       <th className="p-2.5">Type</th>
                       <th className="p-2.5">Size</th>
-                      <th className="p-2.5">Status</th>
+                      <th className="p-2.5">Extraction Status</th>
+                      <th className="p-2.5">Processed Output & Uncertainty Notes</th>
                       <th className="p-2.5 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-outline-variant bg-white">
                     {files.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="p-4 text-center text-on-surface-variant">
+                        <td colSpan={6} className="p-4 text-center text-on-surface-variant">
                           No files registered in this run yet. Upload files in Step 2.
                         </td>
                       </tr>
@@ -982,6 +1490,11 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                       files.map((f) => {
                         const ext = String(f.extension || '').toLowerCase();
                         const isRasterFile = ext === 'tif' || ext === 'tiff';
+                        const st = formatFileStatus(f.ingestion_status);
+                        const pSum = pipelineFileSummaryById[f.file_id];
+                        const metrics = summarizeFileMetrics(pSum);
+                        const cadDeferred =
+                          typeof pSum?.cad_deferred_pages === 'number' ? pSum.cad_deferred_pages : 0;
                         return (
                           <tr key={f.file_id}>
                             <td className="p-2.5 font-medium text-primary">
@@ -990,11 +1503,35 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                             <td className="p-2.5 uppercase font-mono text-[11px]">{ext || '—'}</td>
                             <td className="p-2.5">{formatBytes(f.size_bytes)}</td>
                             <td className="p-2.5">
-                              <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px]">
-                                {f.ingestion_status || 'queued'}
+                              <span className={`px-2 py-0.5 rounded-sm border text-[11px] font-semibold ${st.cls}`}>
+                                {st.label}
                               </span>
                             </td>
-                            <td className="p-2.5 text-right">
+                            <td className="p-2.5 text-[12px] text-on-surface-variant space-y-0.5">
+                              <div>
+                                {metrics.length > 0 ? metrics.join(' • ') : 'Queued / awaiting extraction'}
+                              </div>
+                              {(f.error_message || cadDeferred > 0) && (
+                                <div className="text-[11px] text-warning font-medium">
+                                  {cadDeferred > 0
+                                    ? `${cadDeferred} A1 CAD sheets deferred for targeted CropBox/VLM review`
+                                    : String(f.error_message)}
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-2.5 text-right space-x-1.5 whitespace-nowrap">
+                              {ext === 'pdf' && activeRunId && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void api.openPdfInNewTab(`${runPath(activeRunId)}/files/${encodeURIComponent(f.file_id)}/pdf`)
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-outline-variant bg-surface-container-low text-primary text-[11.5px] font-semibold cursor-pointer"
+                                >
+                                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                  <span>Open PDF</span>
+                                </button>
+                              )}
                               {isRasterFile ? (
                                 <span className="text-[11px] text-on-surface-variant">GeoTIFF (use GIS pipeline)</span>
                               ) : (
@@ -1073,7 +1610,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
         )}
 
         {/* STEP 4: Run Backend Validations */}
-        {step === 4 && (
+        {workspaceMode === 'setup' && step === 4 && (
           <section className="bg-surface border border-outline-variant rounded p-5 space-y-4">
             <div>
               <h2 className="text-[18px] font-semibold text-primary flex items-center gap-2">
@@ -1095,10 +1632,32 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                     onChange={(e) => setAuditProfile(e.target.value as 'full_dpr' | 'standard')}
                     className="mt-1 w-full border border-outline-variant rounded-sm px-3 py-2 bg-white text-[13px]"
                   >
-                    <option value="full_dpr">full_dpr (Master DPR Pipeline)</option>
-                    <option value="standard">standard (Lightweight Extraction & Rules)</option>
+                    <option value="full_dpr">full_dpr (Master DPR Pipeline — 100% OCR &amp; Semantic)</option>
+                    <option value="standard">standard (Lightweight Extraction &amp; Rules)</option>
                   </select>
                 </label>
+                <label className="block text-[13px]">
+                  <span className="font-medium">CAD / VLM Extraction Depth</span>
+                  <select
+                    value={cadDepth}
+                    onChange={(e) => setCadDepth(e.target.value as 'standard' | 'exhaustive')}
+                    className="mt-1 w-full border border-outline-variant rounded-sm px-3 py-2 bg-white text-[13px]"
+                  >
+                    <option value="standard">
+                      Standard (Balanced — first 4 pages of &gt;50 MiB CAD PDFs, up to 5 VLM pages)
+                    </option>
+                    <option value="exhaustive">
+                      Exhaustive (Deep — all pages of &gt;50 MiB CAD PDFs, up to 25 VLM pages; slower)
+                    </option>
+                  </select>
+                </label>
+                <div className="text-[11px] text-on-surface-variant bg-white border border-outline-variant rounded px-2.5 py-2">
+                  {auditProfile === 'full_dpr'
+                    ? 'Safe full coverage active: extracts 100% of empty-text OCR pages (up to 500) and 100% of narrative semantic passages (up to 5,000) automatically.'
+                    : 'Standard profile active: caps OCR at 10 pages and semantic passages at 100.'}
+                  {cadDepth === 'exhaustive' &&
+                    ' Exhaustive CAD/VLM depth will scan all sheets in large A1 PDFs and queue up to 25 flagged VLM pages.'}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[13px]">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={optOcr} onChange={(e) => setOptOcr(e.target.checked)} />
@@ -1120,6 +1679,48 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                     <input type="checkbox" checked={optCadVlm} onChange={(e) => setOptCadVlm(e.target.checked)} />
                     <span>CAD / VLM Extraction (requires local Ollama VLM)</span>
                   </label>
+                </div>
+
+                {/* Local Ollama Readiness Indicator */}
+                <div className="border border-outline-variant rounded bg-white p-2.5 text-[11.5px] space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-primary">
+                      Local AI Service (Ollama):{' '}
+                      <span className={ollamaStatus?.reachable ? 'text-secondary' : 'text-warning'}>
+                        {ollamaStatus?.reachable ? 'Online' : 'Offline / Checking'}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void api.ollamaStatus().then(setOllamaStatus).catch(() => {})}
+                      className="text-secondary underline cursor-pointer font-medium"
+                    >
+                      Refresh
+                    </button>
+                  </div>
+                  {ollamaStatus && (
+                    <div className="flex flex-wrap gap-2 text-on-surface-variant">
+                      <span>
+                        Chat ({ollamaStatus.chat_model}):{' '}
+                        <strong className={ollamaStatus.chat_model_ready ? 'text-secondary' : 'text-error'}>
+                          {ollamaStatus.chat_model_ready ? 'Ready' : 'Not loaded'}
+                        </strong>
+                      </span>
+                      <span>&middot;</span>
+                      <span>
+                        Vision VLM ({ollamaStatus.vlm_model}):{' '}
+                        <strong className={ollamaStatus.vlm_model_ready ? 'text-secondary' : 'text-error'}>
+                          {ollamaStatus.vlm_model_ready ? 'Ready' : 'Not loaded'}
+                        </strong>
+                      </span>
+                      {ollamaStatus.loaded_in_vram.length > 0 && (
+                        <>
+                          <span>&middot;</span>
+                          <span>VRAM: {ollamaStatus.loaded_in_vram.join(', ')}</span>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1148,7 +1749,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
             </div>
 
             {job && (
-              <div className="border border-outline-variant rounded p-4 bg-surface-container-low space-y-2 text-[13px]">
+              <div className="border border-outline-variant rounded p-3 bg-surface-container-low space-y-1 text-[13px]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold text-primary flex items-center gap-2">
                     {jobRunning && <Loader2 className="w-4 h-4 animate-spin text-secondary" aria-hidden="true" />}
@@ -1157,11 +1758,86 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                   <span className="font-mono text-[11px] text-on-surface-variant">{job.job_id}</span>
                 </div>
                 {job.error && <div className="text-error text-[12px]">{job.error}</div>}
-                {pipelineStatus && (
-                  <pre className="text-[11px] bg-white border border-outline-variant rounded p-2.5 overflow-x-auto">
+              </div>
+            )}
+
+            {pipelineStatus && (
+              <div className="border border-outline-variant rounded p-4 bg-surface-container-low space-y-4 text-[13px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-primary flex items-center gap-2">
+                    <span>
+                      Pipeline Status: {String(pipelineStatus.status || 'unknown')} ({String(pipelineStatus.stage || '')})
+                    </span>
+                  </div>
+                  <span className="text-[12px] text-on-surface-variant">
+                    Files processed: {String(pipelineStatus.files_done ?? 0)} / {String(pipelineStatus.files_total ?? files.length)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* Processed Results Card */}
+                  <div className="bg-white border border-outline-variant rounded p-3.5 space-y-2">
+                    <h3 className="text-[13px] font-semibold text-primary flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-secondary" aria-hidden="true" />
+                      <span>Processed & Extracted Results</span>
+                    </h3>
+                    {(() => {
+                      const c = (pipelineStatus.counts as Record<string, unknown>) || {};
+                      const fnd = (pipelineStatus.findings as Record<string, unknown>) || {};
+                      const cmp = (pipelineStatus.comparisons as Record<string, unknown>) || {};
+                      return (
+                        <ul className="grid grid-cols-2 gap-1.5 text-[12px] text-on-surface-variant">
+                          <li>PDF pages parsed: <strong className="text-primary">{String(c.pages ?? 0)}</strong></li>
+                          <li>Excel sheets: <strong className="text-primary">{String(c.sheets ?? 0)}</strong></li>
+                          <li>PPTX slides: <strong className="text-primary">{String(c.slides ?? 0)}</strong></li>
+                          <li>Schedule / TCS rows: <strong className="text-primary">{String(c.schedule_candidates ?? 0)} / {String(c.tcs_candidates ?? 0)}</strong></li>
+                          <li>Curve / KMZ rows: <strong className="text-primary">{String(c.curve_rows_persisted ?? 0)} / {String(c.kmz_features_persisted ?? 0)}</strong></li>
+                          <li>OCR / Semantic chunks: <strong className="text-primary">{String(c.ocr_lines ?? 0)} / {String(c.semantic_chunks_indexed ?? 0)}</strong></li>
+                          <li>
+                            Semantic passages (indexed / total):{' '}
+                            <strong className="text-primary">
+                              {String(c.semantic_passages_indexed ?? 0)} / {String(c.semantic_passages_discovered ?? 0)}
+                            </strong>
+                          </li>
+                          <li>
+                            CAD deferred / VLM ok:{' '}
+                            <strong className="text-primary">
+                              {String(c.cad_deferred_pages ?? 0)} / {String(c.vlm_pages_processed ?? 0)}
+                            </strong>
+                          </li>
+                          <li>Findings generated: <strong className="text-primary">{String(fnd.created ?? findings.length)}</strong></li>
+                          <li>Matches / Differences: <strong className="text-primary">{String(cmp.match ?? 0)} / {String(cmp.difference ?? 0)}</strong></li>
+                        </ul>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Uncertain / Deferred Items Card */}
+                  <div className="bg-white border border-warning/30 rounded p-3.5 space-y-2">
+                    <h3 className="text-[13px] font-semibold text-warning flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-warning" aria-hidden="true" />
+                      <span>Uncertain / Deferred Items Requiring Review ({pipelineWarnings.length})</span>
+                    </h3>
+                    {pipelineWarnings.length === 0 ? (
+                      <p className="text-[12px] text-on-surface-variant">No deferred or uncertain extraction warnings.</p>
+                    ) : (
+                      <ul className="list-disc pl-4 space-y-1 text-[12px] text-on-surface-variant">
+                        {pipelineWarnings.map((w, idx) => (
+                          <li key={idx}>{w}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+
+                <details className="text-[12px]">
+                  <summary className="cursor-pointer font-semibold text-primary">
+                    View raw pipeline status JSON
+                  </summary>
+                  <pre className="mt-2 text-[11px] bg-white border border-outline-variant rounded p-2.5 overflow-x-auto">
                     {JSON.stringify(pipelineStatus, null, 2)}
                   </pre>
-                )}
+                </details>
               </div>
             )}
 
@@ -1185,10 +1861,13 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStep(5)}
+                  onClick={() => {
+                    setWorkspaceMode('review');
+                    setReviewSubTab('pending');
+                  }}
                   className="inline-flex items-center gap-2 px-5 py-2 rounded-sm bg-primary text-on-primary text-[13px] font-semibold cursor-pointer"
                 >
-                  <span>View Findings & Export</span>
+                  <span>Open Officer Review &amp; Fails</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
@@ -1196,22 +1875,50 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
           </section>
         )}
 
-        {/* STEP 5: Evidence-Linked Findings & PDF/JSON Exports */}
-        {step === 5 && (
+        {/* VIEW 4: OFFICER REVIEW WORKSPACE (Fails, Needs Review, Confirmed, Declined, Tier-3) */}
+        {workspaceMode === 'review' && (
           <section className="space-y-5">
-            <div className="bg-surface border border-outline-variant rounded p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-[18px] font-semibold text-primary flex items-center gap-2">
-                    <ClipboardCheck className="w-5 h-5 text-secondary" aria-hidden="true" />
-                    <span>Step 5: Evidence-Linked Findings & Audit Exports</span>
-                  </h2>
-                  <p className="text-[13px] text-on-surface-variant mt-1">
-                    Review backend findings, inspect source evidence crops, record officer decisions, and export PDF/JSON dossiers.
-                  </p>
+            {!activeRunId ? (
+              <div className="bg-surface border border-outline-variant rounded p-6 text-center space-y-3">
+                <h2 className="text-[16px] font-semibold text-primary">No DPR Review Selected</h2>
+                <p className="text-[13px] text-on-surface-variant">
+                  Choose a saved review from Previous DPR Reviews or upload a new DPR package.
+                </p>
+                <div className="flex justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceMode('history')}
+                    className="px-4 py-2 rounded-sm bg-primary text-on-primary text-[13px] font-semibold cursor-pointer"
+                  >
+                    Browse Previous DPR Reviews
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorkspaceMode('setup');
+                      setStep(2);
+                    }}
+                    className="px-4 py-2 rounded-sm border border-outline-variant bg-white text-primary text-[13px] font-semibold cursor-pointer"
+                  >
+                    Start New Review
+                  </button>
                 </div>
+              </div>
+            ) : (
+              <div className="bg-surface border border-outline-variant rounded p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-[18px] font-semibold text-primary flex items-center gap-2">
+                      <ClipboardCheck className="w-5 h-5 text-secondary" aria-hidden="true" />
+                      <span>
+                        Officer Review Workspace &mdash; {activeRun?.project_name || activeRunId}
+                      </span>
+                    </h2>
+                    <p className="text-[13px] text-on-surface-variant mt-1">
+                      Inspect failures with exact File &bull; Page / Sheet / Slide evidence, confirm or decline items, and review unprocessed pages.
+                    </p>
+                  </div>
 
-                {activeRunId && (
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -1221,7 +1928,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                           api.download(`${runPath(activeRunId)}/export/pdf`, `run_${activeRunId}_findings.pdf`)
                         )
                       }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-primary text-on-primary text-[13px] font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-primary text-on-primary text-[12px] font-semibold cursor-pointer"
                     >
                       <Download className="w-4 h-4" aria-hidden="true" />
                       <span>Export PDF</span>
@@ -1234,166 +1941,562 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                           api.download(`${runPath(activeRunId)}/export/json`, `run_${activeRunId}_findings.json`)
                         )
                       }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm border border-outline-variant bg-white text-primary text-[13px] font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-outline-variant bg-white text-primary text-[12px] font-semibold cursor-pointer"
                     >
                       <Download className="w-4 h-4" aria-hidden="true" />
                       <span>Export JSON</span>
                     </button>
                   </div>
-                )}
-              </div>
-
-              {/* Severity Filter Chips */}
-              <div className="flex flex-wrap gap-2">
-                {(['all', 'critical', 'major', 'minor', 'advisory'] as const).map((sev) => (
-                  <button
-                    key={sev}
-                    type="button"
-                    onClick={() => setSeverityFilter(sev)}
-                    className={`px-3 py-1 rounded-sm text-[12px] font-semibold border cursor-pointer ${
-                      severityFilter === sev
-                        ? 'bg-primary text-on-primary border-primary'
-                        : 'bg-white text-primary border-outline-variant'
-                    }`}
-                  >
-                    {sev.toUpperCase()} ({sev === 'all' ? findings.length : severityCounts[sev] || 0})
-                  </button>
-                ))}
-              </div>
-
-              <input
-                type="text"
-                placeholder="Optional officer review comment for Confirm / Dismiss / Needs Info..."
-                value={decisionComment}
-                onChange={(e) => setDecisionComment(e.target.value)}
-                className="w-full border border-outline-variant rounded-sm px-3 py-2 text-[13px] bg-white"
-              />
-
-              {/* Findings List */}
-              {filteredFindings.length === 0 ? (
-                <div className="border border-outline-variant rounded p-6 text-center text-[13px] text-on-surface-variant bg-background">
-                  No findings returned for this filter. Run backend validation in Step 4 or adjust the severity filter.
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  {filteredFindings.map((f) => (
-                    <article
-                      key={f.finding_id}
-                      className="border border-outline-variant rounded p-4 bg-white space-y-2.5"
+
+                {/* Revision Diff Banner (R1 -> R2) */}
+                {revisionDiff?.has_prior_run && revisionDiff.prior_run && (
+                  <div className="border border-secondary/40 rounded bg-secondary-container/25 p-3.5 space-y-2 text-[12.5px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-semibold text-primary">
+                        Revision Comparison vs {revisionDiff.prior_run.revision_label || 'R1'} (
+                        {revisionDiff.prior_run.project_name})
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-[11.5px] font-semibold">
+                        <span className="px-2 py-0.5 rounded-sm bg-success-container text-on-success-container border border-success/30">
+                          Resolved since {revisionDiff.prior_run.revision_label || 'R1'}: {revisionDiff.summary.resolved_count}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-sm bg-warning-container text-warning border border-warning/30">
+                          Still Open: {revisionDiff.summary.still_open_count}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-sm bg-error-container text-error border border-error/30">
+                          New in {String(activeRun?.revision_label || 'R2')}: {revisionDiff.summary.new_count}
+                        </span>
+                      </div>
+                    </div>
+                    {revisionDiff.resolved_from_prior.length > 0 && (
+                      <details className="text-[12px]">
+                        <summary className="cursor-pointer font-medium text-secondary">
+                          View {revisionDiff.resolved_from_prior.length} issue(s) resolved since {revisionDiff.prior_run.revision_label || 'R1'}
+                        </summary>
+                        <ul className="list-disc pl-5 mt-1.5 space-y-0.5 text-on-surface-variant max-h-40 overflow-y-auto">
+                          {revisionDiff.resolved_from_prior.slice(0, 40).map((rf) => (
+                            <li key={rf.prior_finding_id}>
+                              [{rf.severity}] {rf.title}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                )}
+
+                {/* Officer Decision & Failure Sub-Tabs */}
+                <div className="flex flex-wrap gap-2 border-b border-outline-variant pb-3">
+                  {(
+                    [
+                      { id: 'pending', label: `Needs Review (${decisionBucketCounts.pending})` },
+                      { id: 'confirmed', label: `Confirmed (${decisionBucketCounts.confirmed})` },
+                      { id: 'declined', label: `Declined (${decisionBucketCounts.declined})` },
+                      { id: 'diagnostics', label: 'Fails & Unprocessed (OCR / Excel / Calc / AI / Unprocessed)' },
+                      { id: 'judgement', label: `Tier-3 Judgement & Completeness (${judgementItems.length})` },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setReviewSubTab(t.id);
+                        setVisibleCount(50);
+                      }}
+                      className={`px-3 py-2 rounded-sm text-[12px] font-semibold border cursor-pointer ${
+                        reviewSubTab === t.id
+                          ? 'bg-secondary text-on-secondary border-secondary'
+                          : 'bg-white text-primary border-outline-variant hover:bg-surface-container-low'
+                      }`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={`px-2 py-0.5 rounded-sm border text-[11px] font-bold uppercase ${severityBadgeClass(
-                              f.severity
-                            )}`}
-                          >
-                            {f.severity || 'advisory'}
-                          </span>
-                          {f.domain && (
-                            <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px]">
-                              {f.domain}
-                            </span>
-                          )}
-                          {f.tier && (
-                            <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px]">
-                              Tier {f.tier}
-                            </span>
-                          )}
-                          <span className="text-[12px] font-semibold text-secondary">
-                            Status: {f.review_status}
-                          </span>
-                        </div>
-                        <span className="font-mono text-[11px] text-on-surface-variant">{f.finding_id}</span>
-                      </div>
-
-                      <div className="text-[14px] font-semibold text-primary">
-                        {String(f.title || f.rule_or_method || f.description || f.message || 'Finding')}
-                      </div>
-                      {(f.description || f.message) && (
-                        <p className="text-[13px] text-on-surface-variant">
-                          {String(f.description || f.message)}
-                        </p>
-                      )}
-                      {f.source_locator && (
-                        <div className="text-[12px] font-mono text-primary bg-surface-container-low px-2.5 py-1.5 rounded">
-                          Evidence Locator: {f.source_locator} {f.file_id ? `(File: ${f.file_id})` : ''}
-                        </div>
-                      )}
-
-                      {cropUrls[f.finding_id] && (
-                        <div className="border border-outline-variant rounded p-2 bg-background">
-                          <img
-                            src={cropUrls[f.finding_id]}
-                            alt={`Evidence crop for ${f.finding_id}`}
-                            className="max-h-72 object-contain mx-auto"
-                          />
-                        </div>
-                      )}
-                      {cropErrors[f.finding_id] && (
-                        <p className="text-[12px] text-on-surface-variant">{cropErrors[f.finding_id]}</p>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {(['confirm', 'dismiss', 'needs_info'] as const).map((dec) => (
-                          <button
-                            key={dec}
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleDecision(f.finding_id, dec)}
-                            className="px-3 py-1 rounded-sm bg-primary text-on-primary text-[12px] font-semibold cursor-pointer disabled:opacity-50"
-                          >
-                            {dec === 'needs_info' ? 'Needs Info' : dec.charAt(0).toUpperCase() + dec.slice(1)}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => void handleLoadCrop(f.finding_id)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-sm border border-outline-variant text-[12px] font-semibold cursor-pointer"
-                        >
-                          <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>View Evidence Crop</span>
-                        </button>
-                      </div>
-                    </article>
+                      {t.label}
+                    </button>
                   ))}
                 </div>
-              )}
 
-              {/* Cross-Document Comparisons */}
-              {comparisons.length > 0 && (
-                <div className="border-t border-outline-variant pt-4 space-y-2">
-                  <h3 className="text-[14px] font-semibold text-primary">
-                    Cross-Document Comparisons ({comparisons.length})
-                  </h3>
-                  <div className="space-y-2 text-[12px]">
-                    {comparisons.map((c, idx) => (
-                      <details key={idx} className="border border-outline-variant rounded p-2.5 bg-background">
-                        <summary className="cursor-pointer font-semibold text-primary">
-                          {String(c.comparison_id || c.rule_or_method || `Comparison ${idx + 1}`)}
-                        </summary>
-                        <pre className="mt-2 whitespace-pre-wrap break-all text-[11px]">
-                          {JSON.stringify(c, null, 2)}
-                        </pre>
-                      </details>
-                    ))}
+                {/* Sub-Tab: Fails & Unprocessed */}
+                {reviewSubTab === 'diagnostics' && (
+                  <RunDiagnosticsView
+                    api={api}
+                    runId={activeRunId}
+                    onJumpToFinding={jumpToFinding}
+                    onBulkChanged={() => refreshRunData(activeRunId)}
+                  />
+                )}
+
+                {/* Sub-Tab: Tier-3 Judgement & Completeness */}
+                {reviewSubTab === 'judgement' && (
+                  <div className="space-y-5">
+                    <div className="space-y-2">
+                      <h3 className="text-[15px] font-semibold text-primary flex items-center gap-2">
+                        <Scale className="w-4 h-4 text-secondary" aria-hidden="true" />
+                        <span>Tier-3 Human Engineering Judgement Checklist ({judgementItems.length})</span>
+                      </h3>
+                      <input
+                        type="text"
+                        placeholder="Optional officer note for Tier-3 judgement decision..."
+                        value={judgementNote}
+                        onChange={(e) => setJudgementNote(e.target.value)}
+                        className="w-full border border-outline-variant rounded-sm px-3 py-2 text-[13px] bg-white"
+                      />
+                      <div className="space-y-2.5">
+                        {judgementItems.map((j) => (
+                          <div key={j.item_id} className="border border-outline-variant rounded p-3.5 bg-white space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="font-semibold text-[14px] text-primary">{j.title || j.item_id}</div>
+                              <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px] font-semibold">
+                                {j.officer_decision?.decision || 'pending'}
+                              </span>
+                            </div>
+                            <div className="text-[12px] text-on-surface-variant">
+                              Category: <strong>{j.category || 'general'}</strong>
+                              {j.source_ref ? ` • Ref: ${j.source_ref}` : ''}
+                              {j.officer_decision?.note ? ` • Note: ${j.officer_decision.note}` : ''}
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {(
+                                [
+                                  ['reviewed', 'Mark Reviewed'],
+                                  ['needs_info', 'Needs Info'],
+                                  ['clarification_required', 'Clarification Required'],
+                                  ['not_applicable', 'Not Applicable'],
+                                ] as const
+                              ).map(([val, lbl]) => (
+                                <button
+                                  key={val}
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleJudgementDecision(j.item_id, val)}
+                                  className="px-2.5 py-1 rounded-sm border border-outline-variant bg-surface-container-low text-primary text-[12px] font-semibold cursor-pointer hover:bg-surface-container-high"
+                                >
+                                  {lbl}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="border-t border-outline-variant pt-4 space-y-2">
+                      <h3 className="text-[15px] font-semibold text-primary">
+                        Package Completeness &amp; Missing / Blank Disclosures ({completeness.length})
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {completeness.map((c) => {
+                          const eff = String(c.effective_status || c.status || 'unknown');
+                          return (
+                            <div key={c.item_id} className="border border-outline-variant rounded p-3 bg-white text-[12px] space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-primary">{c.required_document || c.category}</span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-sm border text-[10.5px] font-bold uppercase ${
+                                    eff === 'present'
+                                      ? 'bg-success-container text-on-success-container border-success/30'
+                                      : 'bg-error-container text-error border-error/30'
+                                  }`}
+                                >
+                                  {eff}
+                                </span>
+                              </div>
+                              <div className="text-on-surface-variant">{cleanDisplayText(c.source_locator || c.notes || '-')}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              <div className="flex justify-between pt-2">
-                <button
-                  type="button"
-                  onClick={() => setStep(4)}
-                  className="px-4 py-2 rounded-sm border border-outline-variant text-[13px] font-semibold cursor-pointer"
-                >
-                  ← Back to Validations
-                </button>
+                {/* Sub-Tabs: Needs Review | Confirmed | Declined */}
+                {(reviewSubTab === 'pending' || reviewSubTab === 'confirmed' || reviewSubTab === 'declined') && (
+                  <div className="space-y-4">
+                    {/* Severity Filter + Tier Filter + Search + Grouping */}
+                    <div className="bg-background border border-outline-variant rounded p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-on-surface-variant uppercase mr-1">Severity:</span>
+                          {(['all', 'critical', 'major', 'minor', 'advisory'] as const).map((sev) => (
+                            <button
+                              key={sev}
+                              type="button"
+                              onClick={() => {
+                                setSeverityFilter(sev);
+                                setVisibleCount(50);
+                              }}
+                              className={`px-2.5 py-1 rounded-sm text-[11.5px] font-semibold border cursor-pointer ${
+                                severityFilter === sev
+                                  ? 'bg-primary text-on-primary border-primary'
+                                  : 'bg-white text-primary border-outline-variant'
+                              }`}
+                            >
+                              {sev.toUpperCase()} ({sev === 'all' ? bucketFilteredFindings.length : severityCounts[sev] || 0})
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-on-surface-variant uppercase mr-1">Tier:</span>
+                          {(
+                            [
+                              ['all', `All (${bucketFilteredFindings.length})`],
+                              ['tier_1', `Tier 1 Automated (${tierCounts.tier_1})`],
+                              ['tier_2', `Tier 2 AI/Visual (${tierCounts.tier_2})`],
+                            ] as const
+                          ).map(([tVal, tLbl]) => (
+                            <button
+                              key={tVal}
+                              type="button"
+                              onClick={() => {
+                                setTierFilter(tVal);
+                                setVisibleCount(50);
+                              }}
+                              className={`px-2.5 py-1 rounded-sm text-[11.5px] font-semibold border cursor-pointer ${
+                                tierFilter === tVal
+                                  ? 'bg-secondary text-on-secondary border-secondary'
+                                  : 'bg-white text-primary border-outline-variant'
+                              }`}
+                            >
+                              {tLbl}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => setReviewSubTab('judgement')}
+                            className="px-2.5 py-1 rounded-sm text-[11.5px] font-semibold border bg-white text-primary border-outline-variant hover:bg-surface-container-low cursor-pointer"
+                          >
+                            Tier 3 Judgement ({judgementItems.length})
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="relative flex-1 min-w-[220px]">
+                          <Search className="w-4 h-4 text-on-surface-variant absolute left-3 top-2.5" aria-hidden="true" />
+                          <input
+                            type="text"
+                            placeholder="Filter by file name, page, sheet, IRC clause, or FIND-ID..."
+                            value={findingQuery}
+                            onChange={(e) => {
+                              setFindingQuery(e.target.value);
+                              setVisibleCount(50);
+                            }}
+                            className="w-full border border-outline-variant rounded-sm pl-9 pr-3 py-1.5 text-[12.5px] bg-white"
+                          />
+                        </div>
+                        {totalCachedExcelCount > 0 && (
+                          <label className="inline-flex items-center gap-2 text-[12px] font-medium text-primary cursor-pointer select-none bg-white border border-outline-variant px-2.5 py-1.5 rounded-sm">
+                            <input
+                              type="checkbox"
+                              checked={groupExcelErrors}
+                              onChange={(e) => {
+                                setGroupExcelErrors(e.target.checked);
+                                setVisibleCount(50);
+                              }}
+                            />
+                            <span>Group repeated Excel cell errors ({totalCachedExcelCount})</span>
+                          </label>
+                        )}
+                      </div>
+
+                      <input
+                        type="text"
+                        placeholder="Optional officer review note for Confirm / Decline / Needs Info..."
+                        value={decisionComment}
+                        onChange={(e) => setDecisionComment(e.target.value)}
+                        className="w-full border border-outline-variant rounded-sm px-3 py-1.5 text-[12.5px] bg-white"
+                      />
+                    </div>
+
+                    {/* Findings List */}
+                    {displayFindings.length === 0 && excelErrorGroups.length === 0 ? (
+                      <div className="border border-outline-variant rounded p-6 text-center text-[13px] text-on-surface-variant bg-background">
+                        No findings in <strong>{reviewSubTab}</strong> matching the current Severity / Tier / Search filters.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {(() => {
+                          const renderFindingCard = (f: Finding) => {
+                            const evOpen = Boolean(evidenceOpenIds[f.finding_id] || f.tier === 'tier_2');
+                            return (
+                              <article
+                                key={f.finding_id}
+                                className="border border-outline-variant rounded p-4 bg-white space-y-2.5"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-sm border text-[11px] font-bold uppercase ${severityBadgeClass(
+                                        f.severity
+                                      )}`}
+                                    >
+                                      {f.severity || 'advisory'}
+                                    </span>
+                                    {f.domain && (
+                                      <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px]">
+                                        {f.domain}
+                                      </span>
+                                    )}
+                                    {f.tier && (
+                                      <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px]">
+                                        {f.tier.replace('_', ' ').toUpperCase()}
+                                      </span>
+                                    )}
+                                    {f.extraction_status && (
+                                      <span
+                                        className={`px-2 py-0.5 rounded-sm border text-[11px] font-medium ${
+                                          f.extraction_status === 'verified'
+                                            ? 'bg-success-container text-on-success-container border-success/30'
+                                            : 'bg-warning-container text-on-warning-container border-warning/30'
+                                        }`}
+                                      >
+                                        Extraction: {f.extraction_status}
+                                      </span>
+                                    )}
+                                    <span className="text-[12px] font-semibold text-secondary">
+                                      Decision: {f.review_status === 'dismissed' ? 'declined' : f.review_status}
+                                    </span>
+                                    {revisionDiff?.has_prior_run &&
+                                      (revisionDiff.still_open_ids.includes(f.finding_id) ? (
+                                        <span className="px-2 py-0.5 rounded-sm bg-warning-container text-warning border border-warning/30 text-[10.5px] font-bold">
+                                          Still Open from {revisionDiff.prior_run?.revision_label || 'R1'}
+                                        </span>
+                                      ) : revisionDiff.new_in_current_ids.includes(f.finding_id) ? (
+                                        <span className="px-2 py-0.5 rounded-sm bg-error-container text-error border border-error/30 text-[10.5px] font-bold">
+                                          New in {String(activeRun?.revision_label || 'R2')}
+                                        </span>
+                                      ) : null)}
+                                  </div>
+                                  <span className="font-mono text-[11px] text-on-surface-variant">{f.finding_id}</span>
+                                </div>
+
+                                <div className="text-[14px] font-semibold text-primary">
+                                  {cleanDisplayText(f.title || f.rule_or_method || f.description || f.message || 'Finding')}
+                                </div>
+                                {(f.description || f.message) && (
+                                  <p className="text-[13px] text-on-surface-variant">
+                                    {cleanDisplayText(f.description || f.message)}
+                                  </p>
+                                )}
+                                {f.code_clause_ref && (
+                                  <div className="text-[12px] text-secondary font-medium">
+                                    Standard Clause: {f.code_clause_ref}
+                                  </div>
+                                )}
+
+                                {Array.isArray(f.sources) && f.sources.length > 0 && (
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                    {f.sources.map((src, sIdx) => {
+                                      const cleanLoc = cleanDisplayText(src.source_locator || '');
+                                      const badgeParts: string[] = [];
+                                      if (src.page_number != null) badgeParts.push(`Page ${src.page_number}`);
+                                      if (src.slide_number != null) badgeParts.push(`Slide ${src.slide_number}`);
+                                      if (src.sheet_name) {
+                                        badgeParts.push(`Sheet ${src.sheet_name}${src.cell_ref ? `!${src.cell_ref}` : ''}`);
+                                      }
+                                      return (
+                                        <div
+                                          key={src.source_id || sIdx}
+                                          className="text-[12px] bg-surface-container-low border border-outline-variant px-2.5 py-1.5 rounded space-y-0.5"
+                                        >
+                                          <div className="flex items-center justify-between gap-2 font-semibold text-primary">
+                                            <span>{src.source_label || src.source_role || `Source ${sIdx + 1}`}</span>
+                                            {badgeParts.length > 0 && (
+                                              <span className="text-[10.5px] font-mono text-secondary">
+                                                {badgeParts.join(' • ')}
+                                              </span>
+                                            )}
+                                          </div>
+                                          {cleanLoc && (
+                                            <div className="font-mono text-[11px] text-on-surface-variant break-all">
+                                              {cleanLoc}
+                                            </div>
+                                          )}
+                                          {src.extracted_value != null && src.extracted_value !== '' && (
+                                            <div className="text-[12px] text-primary">
+                                              Value: <strong>{cleanDisplayText(src.extracted_value)}</strong>
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                {f.suggested_action && (
+                                  <div className="text-[12px] text-on-surface-variant">
+                                    <strong>Suggested Action:</strong> {cleanDisplayText(f.suggested_action)}
+                                  </div>
+                                )}
+
+                                {evOpen && (
+                                  <FindingEvidencePanel api={api} runId={activeRunId} findingId={f.finding_id} />
+                                )}
+
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleDecision(f.finding_id, 'confirm')}
+                                    className="px-3 py-1 rounded-sm bg-primary text-on-primary text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleDecision(f.finding_id, 'dismiss')}
+                                    className="px-3 py-1 rounded-sm border border-error/40 bg-error-container/30 text-error text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    Decline
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleDecision(f.finding_id, 'needs_info')}
+                                    className="px-3 py-1 rounded-sm border border-outline-variant bg-white text-primary text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    Needs Info
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEvidenceOpenIds((prev) => ({
+                                        ...prev,
+                                        [f.finding_id]: !evOpen,
+                                      }))
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-sm border border-outline-variant bg-surface-container-low text-primary text-[12px] font-semibold cursor-pointer"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>{evOpen ? 'Hide Source Evidence' : 'Show Image / Table / Paragraph'}</span>
+                                  </button>
+                                </div>
+                              </article>
+                            );
+                          };
+
+                          return (
+                            <>
+                              {displayFindings.slice(0, visibleCount).map((f) => renderFindingCard(f))}
+                              {displayFindings.length > visibleCount && (
+                                <div className="text-center pt-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setVisibleCount((prev) => prev + 50)}
+                                    className="px-4 py-2 rounded-sm border border-outline-variant bg-white text-primary text-[13px] font-semibold hover:bg-surface-container-low cursor-pointer"
+                                  >
+                                    Show 50 more findings ({visibleCount} / {displayFindings.length} shown)
+                                  </button>
+                                </div>
+                              )}
+
+                              {excelErrorGroups.length > 0 && (
+                                <div className="border-t border-outline-variant pt-4 mt-4 space-y-2.5">
+                                  <h3 className="text-[14px] font-semibold text-primary">
+                                    Cached Spreadsheet Formula Errors — Grouped by Sheet ({excelErrorGroups.length} groups,{' '}
+                                    {excelErrorGroups.reduce((acc, g) => acc + g.items.length, 0)} cells)
+                                  </h3>
+                                  {excelErrorGroups.map((grp) => {
+                                    const isExpanded = Boolean(expandedExcelGroups[grp.key]);
+                                    return (
+                                      <div
+                                        key={grp.key}
+                                        className="border border-outline-variant rounded bg-surface-container-low p-3 space-y-2"
+                                      >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <div className="space-y-0.5">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <span className="px-2 py-0.5 rounded-sm border text-[11px] font-bold uppercase bg-white text-primary border-outline-variant">
+                                                {grp.token}
+                                              </span>
+                                              <span className="text-[13px] font-semibold text-primary">
+                                                {grp.sheet} ({grp.items.length} cells)
+                                              </span>
+                                              <span className="text-[12px] text-on-surface-variant">
+                                                {grp.workbook}
+                                              </span>
+                                            </div>
+                                            <div className="font-mono text-[11px] text-on-surface-variant">
+                                              Sample cells: {grp.samples.join(', ')}
+                                              {grp.items.length > grp.samples.length
+                                                ? ` (+${grp.items.length - grp.samples.length} more)`
+                                                : ''}
+                                            </div>
+                                          </div>
+                                          <div className="flex flex-wrap gap-2">
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() =>
+                                                void handleBulkDecision(
+                                                  grp.items.map((x) => x.finding_id),
+                                                  'confirm',
+                                                  grp.sheet
+                                                )
+                                              }
+                                              className="px-3 py-1 rounded-sm bg-primary text-on-primary text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                                            >
+                                              Confirm All ({grp.items.length})
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() =>
+                                                void handleBulkDecision(
+                                                  grp.items.map((x) => x.finding_id),
+                                                  'dismiss',
+                                                  grp.sheet
+                                                )
+                                              }
+                                              className="px-3 py-1 rounded-sm border border-error/40 bg-error-container/30 text-error text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                                            >
+                                              Decline All ({grp.items.length})
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setExpandedExcelGroups((prev) => ({
+                                                  ...prev,
+                                                  [grp.key]: !prev[grp.key],
+                                                }))
+                                              }
+                                              className="px-3 py-1 rounded-sm border border-outline-variant bg-white text-primary text-[12px] font-semibold cursor-pointer"
+                                            >
+                                              {isExpanded ? 'Hide cells' : `Inspect ${grp.items.length} cells`}
+                                            </button>
+                                          </div>
+                                        </div>
+                                        {isExpanded && (
+                                          <div className="space-y-2 pt-2 border-t border-outline-variant">
+                                            {grp.items.slice(0, 50).map((f) => renderFindingCard(f))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
+            )}
           </section>
         )}
       </main>
+
+      <FloatingChatbot
+        api={api}
+        runId={activeRunId || null}
+        projectName={activeRun?.project_name}
+        onJumpToFinding={jumpToFinding}
+      />
     </div>
   );
 };

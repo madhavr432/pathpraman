@@ -14,18 +14,36 @@ export type DprFile = Row & {
   ingestion_status?: string;
   error_message?: string | null;
 };
+export type FindingSource = {
+  source_id?: string;
+  file_id?: string;
+  source_label?: string;
+  source_role?: string;
+  page_number?: number | null;
+  sheet_name?: string | null;
+  cell_ref?: string | null;
+  slide_number?: number | null;
+  source_locator?: string | null;
+  extracted_value?: string | null;
+  extraction_status?: string;
+  evidence_relative_path?: string | null;
+};
 export type Finding = Row & {
   finding_id: string;
   severity?: string;
   domain?: string;
   tier?: string;
   review_status: string;
+  extraction_status?: string;
   rule_or_method?: string;
+  suggested_action?: string | null;
+  code_clause_ref?: string | null;
   title?: string;
   description?: string;
   message?: string;
   source_locator?: string;
   file_id?: string;
+  sources?: FindingSource[];
 };
 export type Job = Row & { job_id: string; status: string; progress?: number; stage?: string; error?: string; result?: Row };
 export type RulebookStandard = {
@@ -40,7 +58,7 @@ export type RulebookResponse = {
   offline_only: boolean;
   not_evaluated_label: string;
   standards: RulebookStandard[];
-  curated_rules: Row[];
+  curated_rules: { executable?: Row[]; pending_verification?: Row[] } | Row[];
 };
 export type CompletenessItem = Row & {
   item_id: string;
@@ -51,6 +69,221 @@ export type CompletenessItem = Row & {
   source_file_id?: string | null;
   source_locator?: string | null;
   notes?: string | null;
+};
+export type JudgementItem = Row & {
+  item_id: string;
+  category?: string;
+  title?: string;
+  source_ref?: string | null;
+  guidance?: string | null;
+  officer_decision?: {
+    decision?: string;
+    reviewer?: string;
+    note?: string | null;
+    decided_at?: string;
+  } | null;
+};
+export type RunOverview = Run & {
+  file_count: number;
+  findings_total: number;
+  severity_counts: { critical: number; major: number; minor: number; advisory: number };
+  review_counts: { pending: number; confirmed: number; declined: number };
+  cad_deferred_pages: number;
+  vlm_pages_deferred: number;
+  created_at?: string;
+  updated_at?: string;
+};
+export type StandardDoc = {
+  doc_id: string;
+  body: 'IRC' | 'MoRTH' | 'NHAI' | 'Other';
+  standard_title: string;
+  edition: string;
+  page_count: number;
+  pdf_available: boolean;
+  pdf_filename?: string | null;
+  pdf_url?: string | null;
+  official_url: string;
+};
+export type SheetPreview = {
+  file_id: string;
+  file_name: string;
+  sheet_name: string;
+  target_cell?: string | null;
+  formula?: string | null;
+  columns: string[];
+  rows: Array<{
+    row_number: number;
+    cells: Array<{ coord: string; value: string; formula?: string | null; is_target: boolean }>;
+  }>;
+};
+export type FindingContextSource = {
+  source_label: string;
+  file_id?: string | null;
+  file_name: string;
+  extension: string;
+  page_number?: number | null;
+  slide_number?: number | null;
+  sheet_name?: string | null;
+  cell_ref?: string | null;
+  location_label: string;
+  extracted_value?: string | null;
+  extraction_status?: string | null;
+  image_url?: string | null;
+  pdf_url?: string | null;
+  text_excerpt?: string | null;
+  sheet_preview?: SheetPreview | null;
+};
+export type FindingContextResponse = {
+  run_id: string;
+  finding_id: string;
+  title: string;
+  severity?: string;
+  tier?: string;
+  domain?: string;
+  sources: FindingContextSource[];
+};
+export type RunDiagnosticsResponse = {
+  run_id: string;
+  summary: {
+    ocr_fails_count: number;
+    excel_fail_groups: number;
+    excel_fail_cells: number;
+    calculation_issues_count: number;
+    ai_fails_count: number;
+    unprocessed_items_count: number;
+    cad_deferred_pages: number;
+    ocr_pages_deferred: number;
+    vlm_pages_deferred: number;
+  };
+  ocr_fails: Array<{
+    file_id: string;
+    file_name: string;
+    page_number?: number | null;
+    location_label: string;
+    tag: string;
+    status: string;
+    line_count: number;
+    sample_text?: string | null;
+    error_message?: string | null;
+    image_url?: string | null;
+    pdf_url?: string | null;
+  }>;
+  excel_fails: Array<{
+    file_id: string;
+    file_name: string;
+    sheet_name: string;
+    error_token: string;
+    location_label: string;
+    count: number;
+    sample_cells: string[];
+    finding_ids: string[];
+    preview_url?: string | null;
+  }>;
+  calculation_issues: Array<{
+    finding_id: string;
+    severity?: string;
+    tier?: string;
+    domain?: string;
+    title: string;
+    review_status?: string;
+    method: string;
+    locations: string[];
+    image_url?: string | null;
+  }>;
+  ai_fails: Array<{
+    tag: string;
+    file_id?: string | null;
+    file_name: string;
+    page_number?: number | null;
+    location_label: string;
+    reasons: string[];
+    finding_id?: string | null;
+    image_url?: string | null;
+    pdf_url?: string | null;
+  }>;
+  unprocessed: Array<{
+    tag: string;
+    kind: string;
+    file_id?: string | null;
+    file_name: string;
+    page_number?: number | null;
+    location_label: string;
+    reason: string;
+    image_url?: string | null;
+    pdf_url?: string | null;
+  }>;
+  deferred_cad_files: Array<{
+    tag: string;
+    kind: string;
+    file_id: string;
+    file_name: string;
+    deferred_count: number;
+    deferred_pages: number[];
+    pdf_url?: string | null;
+    sample_thumbnails: Array<{ page_number: number; location_label: string; image_url: string }>;
+  }>;
+};
+export type RevisionDiffResponse = {
+  run_id: string;
+  has_prior_run: boolean;
+  prior_run?: {
+    run_id: string;
+    project_name?: string;
+    revision_label?: string;
+    created_at?: string;
+    findings_total: number;
+  } | null;
+  summary: { resolved_count: number; still_open_count: number; new_count: number };
+  resolved_from_prior: Array<{ prior_finding_id: string; severity?: string; domain?: string; title: string }>;
+  still_open_ids: string[];
+  new_in_current_ids: string[];
+};
+export type OllamaStatusResponse = {
+  reachable: boolean;
+  endpoint: string;
+  installed_models: string[];
+  loaded_in_vram: string[];
+  chat_model: string;
+  chat_model_ready: boolean;
+  vlm_model: string;
+  vlm_model_ready: boolean;
+  max_loaded_models_env?: string | null;
+  reason?: string | null;
+};
+export type ChatCitation = {
+  source_type: string;
+  id?: string;
+  finding_id?: string;
+  doc_id?: string;
+  title?: string;
+  clause_ref?: string;
+  source_a?: string;
+  source_b?: string;
+  mvp_check_status?: string;
+};
+export type ChatAskResponse = {
+  session_id: string;
+  message_id: string;
+  user_message_id: string;
+  scope_type: 'home' | 'review';
+  run_id?: string | null;
+  language: 'en' | 'hi';
+  mode: string;
+  llm_status: string;
+  model: string;
+  answer: string;
+  citations: ChatCitation[];
+  suggested_followups: string[];
+  grounding_warnings: string[];
+  disclaimer: string;
+};
+export type ChatSessionSummary = {
+  session_id: string;
+  run_id?: string | null;
+  scope_type: 'home' | 'review';
+  title: string;
+  language: string;
+  updated_at: string;
 };
 export type RunSummary = {
   run: Run;
@@ -107,11 +340,6 @@ export class Api {
     return this.json<RulebookResponse>('/api/rulebook');
   }
 
-  standardsKb(q?: string) {
-    const qs = q && q.trim() ? '?q=' + encodeURIComponent(q.trim()) : '';
-    return this.json<{ offline_only: boolean; entries: Row[]; uploaded_standard_hits: Row[] }>('/api/standards/kb' + qs);
-  }
-
   indexStandardPdf(file: File, body: 'IRC' | 'MoRTH' | 'NHAI' | 'Other', title: string, edition: string) {
     const data = new FormData();
     data.append('file', file);
@@ -125,10 +353,15 @@ export class Api {
     return this.json<Run[]>('/api/runs');
   }
 
-  create(name: string, mode: string) {
+  create(name: string, mode: string, revisionLabel = 'R1', parentRunId: string | null = null) {
     return this.json<Run>('/api/runs', {
       method: 'POST',
-      body: JSON.stringify({ project_name: name, package_mode: mode }),
+      body: JSON.stringify({
+        project_name: name,
+        package_mode: mode,
+        revision_label: revisionLabel,
+        parent_run_id: parentRunId,
+      }),
     });
   }
 
@@ -233,11 +466,14 @@ export class Api {
     opts: {
       file_ids?: string[];
       audit_profile?: 'standard' | 'full_dpr';
+      cad_depth?: 'standard' | 'exhaustive';
       ocr?: boolean;
       semantic?: boolean;
       hygiene?: boolean;
       cad_vlm?: boolean;
       seed_curated_rules?: boolean;
+      max_ocr_pages?: number;
+      max_passages?: number;
       max_vlm_pages?: number;
     }
   ) {
@@ -259,7 +495,7 @@ export class Api {
     return this.json<Row[]>(runPath(id) + '/comparisons');
   }
 
-  findings(id: string, offset = 0, limit = 100) {
+  findings(id: string, offset = 0, limit = 2000) {
     return this.json<Finding[]>(runPath(id) + '/findings?limit=' + limit + '&offset=' + offset);
   }
 
@@ -289,5 +525,119 @@ export class Api {
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async openPdfInNewTab(path: string, pageNumber?: number | null) {
+    const blob = await this.fetchBlob(path);
+    const url = URL.createObjectURL(blob);
+    const fragment = pageNumber && pageNumber > 0 ? `#page=${pageNumber}` : '';
+    window.open(url + fragment, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  bulkDecide(
+    id: string,
+    findingIds: string[],
+    decision: 'confirm' | 'dismiss' | 'needs_info',
+    comment = ''
+  ) {
+    return this.json<{ run_id: string; decision: string; updated_count: number; skipped_count: number }>(
+      runPath(id) + '/findings/bulk-decision',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          finding_ids: findingIds,
+          decision,
+          comment: comment || null,
+        }),
+      }
+    );
+  }
+
+  revisionDiff(id: string) {
+    return this.json<RevisionDiffResponse>(runPath(id) + '/revision-diff');
+  }
+
+  ollamaStatus() {
+    return this.json<OllamaStatusResponse>('/api/system/ollama-status');
+  }
+
+  runsOverview() {
+    return this.json<RunOverview[]>('/api/runs-overview');
+  }
+
+  standardsDocuments(body?: 'IRC' | 'MoRTH' | 'NHAI' | 'Other') {
+    const q = body ? `?body=${encodeURIComponent(body)}` : '';
+    return this.json<{ documents: StandardDoc[]; total: number }>('/api/standards/documents' + q);
+  }
+
+  standardsKb(params: string | { q?: string; body?: string; top_k?: number } = {}) {
+    const p = typeof params === 'string' ? { q: params } : params;
+    const qs = new URLSearchParams();
+    if (p.q && p.q.trim()) qs.set('q', p.q.trim());
+    if (p.body) qs.set('body', p.body);
+    if (p.top_k) qs.set('top_k', String(p.top_k));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return this.json<{
+      offline_only: boolean;
+      entries: Array<Row & { entry_id: string; body: string; standard_id: string; standard_title: string; clause_ref: string; domain: string; topic: string; summary_en: string; summary_hi?: string; mvp_check_status: string }>;
+      uploaded_standard_hits: Row[];
+    }>('/api/standards/kb' + suffix);
+  }
+
+  diagnostics(id: string) {
+    return this.json<RunDiagnosticsResponse>(runPath(id) + '/diagnostics');
+  }
+
+  sheetPreview(id: string, fileId: string, sheet: string, cell?: string) {
+    const qs = new URLSearchParams({ sheet });
+    if (cell) qs.set('cell', cell);
+    return this.json<SheetPreview>(
+      runPath(id) + '/files/' + encodeURIComponent(fileId) + '/sheet-preview?' + qs.toString()
+    );
+  }
+
+  findingContext(id: string, findingId: string) {
+    return this.json<FindingContextResponse>(
+      runPath(id) + '/findings/' + encodeURIComponent(findingId) + '/context'
+    );
+  }
+
+  judgement(id: string) {
+    return this.json<JudgementItem[]>(runPath(id) + '/judgement');
+  }
+
+  decideJudgement(
+    id: string,
+    itemId: string,
+    decision: 'pending' | 'reviewed' | 'needs_info' | 'clarification_required' | 'not_applicable',
+    note: string
+  ) {
+    return this.json<JudgementItem>(runPath(id) + '/judgement/' + encodeURIComponent(itemId) + '/decision', {
+      method: 'PATCH',
+      body: JSON.stringify({ decision, note: note || null }),
+    });
+  }
+
+  chatAsk(body: { message: string; run_id?: string | null; session_id?: string | null; language?: 'en' | 'hi' }) {
+    return this.json<ChatAskResponse>('/api/chat', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  chatSessions(runId?: string | null, scopeType?: 'home' | 'review') {
+    const qs = new URLSearchParams();
+    if (runId) qs.set('run_id', runId);
+    if (scopeType) qs.set('scope_type', scopeType);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return this.json<ChatSessionSummary[]>('/api/chat/sessions' + suffix);
+  }
+
+  chatSessionMessages(sessionId: string) {
+    return this.json<{
+      session: ChatSessionSummary;
+      messages: Array<{ message_id: string; role: 'user' | 'assistant'; content: string; citations?: ChatCitation[]; created_at: string }>;
+    }>('/api/chat/sessions/' + encodeURIComponent(sessionId));
   }
 }

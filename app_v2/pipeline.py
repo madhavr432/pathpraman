@@ -23,16 +23,20 @@ class MasterPipeline:
         if value["status"]=="processing" and self._active!=run:
             value["status"]="interrupted";value["retry_required"]=True
         return value
-    def run(self,run,*,file_ids=None,ocr=True,semantic=True,max_ocr_pages=10,max_passages=100,
+    def run(self,run,*,file_ids=None,ocr=True,semantic=True,max_ocr_pages=None,max_passages=None,
             schedule_pairs=None,rule_targets=None,max_findings=2000,gis_checks=None,visual_tables=None,
-            audit_profile="standard",hygiene=False,cad_vlm=False,seed_curated_rules=False,max_vlm_pages=5):
+            audit_profile="standard",cad_depth="standard",hygiene=False,cad_vlm=False,seed_curated_rules=False,max_vlm_pages=None):
         if not self._gate.acquire(blocking=False):raise PipelineBusy("Another master pipeline is active")
         self._active=run
         try:
             if audit_profile not in ("standard","full_dpr"):raise ValueError("Unsupported audit_profile")
-            for val,lo,hi in ((max_ocr_pages,0,50),(max_passages,0,1000),(max_findings,1,2000),(max_vlm_pages,0,50)):
-                if type(val) is not int or not lo<=val<=hi:raise ValueError("Pipeline budget outside supported bounds")
+            if cad_depth not in ("standard","exhaustive"):raise ValueError("Unsupported cad_depth")
             full_dpr = audit_profile == "full_dpr"
+            eff_ocr = (500 if full_dpr else 10) if max_ocr_pages is None else max_ocr_pages
+            eff_passages = (5000 if full_dpr else 100) if max_passages is None else max_passages
+            eff_vlm = (25 if cad_depth == "exhaustive" else 5) if max_vlm_pages is None else max_vlm_pages
+            for val,lo,hi in ((eff_ocr,0,500),(eff_passages,0,5000),(max_findings,1,2000),(eff_vlm,0,100)):
+                if type(val) is not int or not lo<=val<=hi:raise ValueError("Pipeline budget outside supported bounds")
             run_hygiene = bool(hygiene or full_dpr)
             run_cad_vlm = bool(cad_vlm or full_dpr)
             run_seed_rules = bool(seed_curated_rules or full_dpr)
@@ -45,9 +49,9 @@ class MasterPipeline:
                     try:self.semantic._get_repo();semantic_ready=True
                     except Exception:semantic_reason="Semantic initialization failed"
             with self.db.lock:
-                return self._run_locked(run,file_ids,ocr,semantic,semantic_ready,semantic_reason,max_ocr_pages,max_passages,schedule_pairs or [],rule_targets or [],max_findings,gis_checks or [],visual_tables or [],audit_profile,run_hygiene,run_cad_vlm,run_seed_rules,max_vlm_pages)
+                return self._run_locked(run,file_ids,ocr,semantic,semantic_ready,semantic_reason,eff_ocr,eff_passages,schedule_pairs or [],rule_targets or [],max_findings,gis_checks or [],visual_tables or [],audit_profile,cad_depth,run_hygiene,run_cad_vlm,run_seed_rules,eff_vlm)
         finally:self._active=None;self._gate.release()
-    def _run_locked(self,run,file_ids,ocr_enabled,semantic_requested,semantic_ready,semantic_reason,ocr_budget,passage_budget,pairs,targets,limit,gis_checks,visual_tables,audit_profile="standard",run_hygiene=False,run_cad_vlm=False,run_seed_rules=False,max_vlm_pages=5):
+    def _run_locked(self,run,file_ids,ocr_enabled,semantic_requested,semantic_ready,semantic_reason,ocr_budget,passage_budget,pairs,targets,limit,gis_checks,visual_tables,audit_profile="standard",cad_depth="standard",run_hygiene=False,run_cad_vlm=False,run_seed_rules=False,max_vlm_pages=5):
         db=self.db;db.get_run(run)
         manifest={f["file_id"]:f for f in db.list_files(run)}
         selected=list(manifest) if file_ids is None else list(file_ids)
@@ -78,6 +82,7 @@ class MasterPipeline:
             cfg=json.loads(rule["rule_logic_json"])
             if rule["verification_status"]=="verified" and rule["applicability"]=="applicable" and isinstance(cfg,dict) and cfg.get("standard_file_id") in manifest:standard_ids.add(cfg["standard_file_id"])
         report=dict(run_id=run,attempt_id=str(uuid.uuid4()),status="processing",stage="initializing",files_total=len(selected),files_done=0,
+                    options=dict(audit_profile=audit_profile,cad_depth=cad_depth,max_ocr_pages=ocr_budget,max_passages=passage_budget,max_vlm_pages=max_vlm_pages),
                     files=[],warnings=[],counts={},comparisons={},findings={},review_required=True,approval_status="pending_officer_review",started_at=now())
         journal=self._journal(run);counts=Counter();comparisons={};valid=set();hard_errors=0;ocr_engine=None;ocr_unavailable=False;pdf_texts_by_file={}
         def publish(stage,status="processing"):
@@ -138,7 +143,8 @@ class MasterPipeline:
                         if f["ingestion_status"]=="processed":valid.add(fid)
                         else:warn("Raster requires verified datum and metadata before terrain checks")
                     else:
-                        result=LocalIngestion(db).extract(run,fid);item.update(status=result["status"],summary=result["summary"])
+                        cad_max_pages = None if cad_depth == "exhaustive" else 4
+                        result=LocalIngestion(db).extract(run,fid,max_cad_pages=cad_max_pages);item.update(status=result["status"],summary=result["summary"])
                         if result["status"]=="protected":warn("Protected document needs manual access")
                         else:
                             artifact=read_artifact(fid,result["artifact"]);valid.add(fid)
@@ -213,7 +219,7 @@ class MasterPipeline:
                 stage("cad_vlm")
                 from app_v2.full_dpr_runner import run_cad_cropbox_and_vlm
                 vlm_client=self.vlm_factory(db) if self.vlm_factory else None
-                report["cad_vlm"]=run_cad_cropbox_and_vlm(db,run,manifest,valid,standard_ids,vlm_client,max_vlm_pages,warn,counts)
+                report["cad_vlm"]=run_cad_cropbox_and_vlm(db,run,manifest,valid,standard_ids,vlm_client,max_vlm_pages,warn,counts,cad_depth=cad_depth)
             stage("engineering")
             v=EngineeringValidation(db)
             for fid in sorted(valid-standard_ids):

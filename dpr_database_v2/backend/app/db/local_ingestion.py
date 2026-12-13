@@ -49,7 +49,7 @@ def xml_coords(s):
     return out
 class LocalIngestion:
     def __init__(self,db): self.db=db
-    def extract(self,run_id,file_id):
+    def extract(self,run_id,file_id,*,max_cad_pages=4):
         db=self.db
         with db.lock:
             initial=db.op.file(run_id,file_id)
@@ -61,7 +61,7 @@ class LocalIngestion:
                 if ext not in (".pdf",".xlsx",".pptx",".kmz",".kml"): raise ValueError("Unsupported file format")
                 docs=[]; rows={}; warnings=[]; totals={}
                 if ext==".pdf":
-                    cad_cap = 4 if len(data) > 50 * 1024 * 1024 else None
+                    cad_cap = max_cad_pages if (max_cad_pages is not None and len(data) > 50 * 1024 * 1024) else None
                     try: total_pages,_,texts=read_pdf_info(data,extract_text=True,max_text_bytes=MAX_TEXT,max_text_pages=cad_cap)
                     except PermissionError as exc: raise ProtectedFile("Password protected PDF") from exc
                     if total_pages>1500: raise ValueError("Page limit")
@@ -175,8 +175,20 @@ class LocalIngestion:
                 if len(content)>MAX_TEXT: raise ValueError("Extraction artifact limit")
                 relative=f"extracted/{file_id}-local-v1.json"
                 p=path_in(db.op.run_root(run_id),relative)
-                if p.exists() and p.read_bytes()!=content: raise ValueError("Extraction artifact differs; create new run for revised extraction")
-                if not p.exists():
+                can_upgrade=False
+                if p.exists() and p.read_bytes()!=content:
+                    try:
+                        prev=json.loads(p.read_bytes().decode("utf-8"))
+                        if (
+                            prev.get("source_sha256")==f["sha256"]
+                            and int((prev.get("summary") or {}).get("cad_deferred_pages") or 0) > int(totals.get("cad_deferred_pages") or 0)
+                        ):
+                            can_upgrade=True
+                    except Exception:
+                        can_upgrade=False
+                    if not can_upgrade:
+                        raise ValueError("Extraction artifact differs; create new run for revised extraction")
+                if not p.exists() or can_upgrade:
                     tmp=p.with_suffix(".tmp"); tmp.write_bytes(content); os.replace(tmp,p)
                 for table,batch in rows.items():
                     for start in range(0,len(batch),100): db.analytical.save_rows(run_id,table,batch[start:start+100])

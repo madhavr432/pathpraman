@@ -577,6 +577,7 @@ def run_cad_cropbox_and_vlm(
     max_vlm_pages: int,
     warnings: Any,
     counts: Any,
+    cad_depth: str = "standard",
 ) -> list[dict[str, Any]]:
     """Inspect vector/raster PDFs using CropBox clipping and run bounded sequential VLM extraction on flagged pages."""
     cad_results: list[dict[str, Any]] = []
@@ -603,7 +604,9 @@ def run_cad_cropbox_and_vlm(
             _, data = verified_bytes(db, run_id, fid)
             scan = detect_mirrored_or_raster_pages(
                 data,
-                max_pages=min(4, max(1, vlm_budget_left)) if len(data) > 50 * 1024 * 1024 else None,
+                max_pages=None
+                if (cad_depth == "exhaustive" or len(data) <= 50 * 1024 * 1024)
+                else min(4, max(1, vlm_budget_left)),
             )
         except Exception:
             warnings("CAD/PDF inspection skipped on unreadable file")

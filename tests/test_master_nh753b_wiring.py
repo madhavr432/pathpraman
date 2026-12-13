@@ -270,6 +270,56 @@ class MasterNH753BWiringTests(unittest.TestCase):
                 revalidated = next(f for f in updated_findings if f["finding_id"] == reval["result_finding_id"])
                 self.assertEqual(revalidated["status"], "no_issue_detected")
 
+    def test_full_dpr_auto_budgets_and_cad_depth_exhaustive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            auth = root / "auth.json"
+            _, _, admin = provision_token(auth, principal_id="admin-depth", role="admin", run_ids=["*"])
+            headers = {"Authorization": f"Bearer {admin}"}
+            app = create_app(
+                data_dir=root / "runtime",
+                auth_file=auth,
+                embedder=_SyntheticEmbedding(),
+                vlm_factory=lambda _db: _FakeOfflineVLM(),
+            )
+            with TestClient(app, base_url="http://127.0.0.1") as client:
+                run_id = client.post(
+                    "/api/runs",
+                    headers=headers,
+                    json={"project_name": "NH-753B Exhaustive Depth", "package_mode": "HAM"},
+                ).json()["run_id"]
+                # Upload a 120-page PDF (exceeds standard 100-passage cap) using reportlab canvas
+                buf = io.BytesIO()
+                cv = canvas.Canvas(buf, pagesize=(595.0, 842.0))
+                for i in range(1, 121):
+                    cv.drawString(40.0, 780.0, f"Chainage {i}+000 flexible pavement design notes.")
+                    cv.showPage()
+                cv.save()
+                pdf_bytes = buf.getvalue()
+                up = client.post(
+                    f"/api/runs/{run_id}/uploads",
+                    headers=headers,
+                    files={"file": ("long_report.pdf", pdf_bytes, "application/pdf")},
+                )
+                self.assertEqual(up.status_code, 201, up.text)
+
+                res = client.post(
+                    f"/api/runs/{run_id}/pipeline/start",
+                    headers=headers,
+                    json={"audit_profile": "full_dpr", "cad_depth": "exhaustive", "ocr": True},
+                )
+                self.assertEqual(res.status_code, 200, res.text)
+                body = res.json()
+                self.assertEqual(body["options"]["audit_profile"], "full_dpr")
+                self.assertEqual(body["options"]["cad_depth"], "exhaustive")
+                self.assertEqual(body["options"]["max_ocr_pages"], 500)
+                self.assertEqual(body["options"]["max_passages"], 5000)
+                self.assertEqual(body["options"]["max_vlm_pages"], 25)
+                # All 120 passages indexed automatically (none deferred under full_dpr)
+                self.assertEqual(body["counts"]["semantic_passages_discovered"], 120)
+                self.assertEqual(body["counts"]["semantic_passages_indexed"], 120)
+                self.assertEqual(body["counts"].get("semantic_passages_deferred", 0), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

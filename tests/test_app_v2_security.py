@@ -700,6 +700,63 @@ class AppV2SecurityTests(unittest.TestCase):
                 with TestClient(app_ok, base_url="http://127.0.0.1") as client:
                     self.assertEqual(client.get("/health").status_code, 200)
 
+    def test_auth_signup_and_login_work_in_demo_and_secured_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            demo_app = create_app(
+                data_dir=tmp_path / "demo_runtime",
+                engine="sqlite_test",
+                demo_mode=True,
+            )
+            with TestClient(demo_app, base_url="http://127.0.0.1") as client:
+                signup = client.post(
+                    "/api/auth/signup",
+                    json={"email": "officer@nhai.org", "password": "strong-password-1", "full_name": "Officer One"},
+                )
+                self.assertEqual(signup.status_code, 201, signup.text)
+                self.assertTrue(signup.json()["access_token"])
+                login = client.post(
+                    "/api/auth/login",
+                    json={"email": "officer@nhai.org", "password": "strong-password-1"},
+                )
+                self.assertEqual(login.status_code, 200, login.text)
+                self.assertTrue(login.json()["access_token"])
+                self.assertEqual(
+                    client.post(
+                        "/api/auth/login",
+                        json={"email": "officer@nhai.org", "password": "wrong-password"},
+                    ).status_code,
+                    401,
+                )
+
+            sec_app = create_app(
+                data_dir=tmp_path / "sec_runtime",
+                engine="sqlite_test",
+                auth_file=tmp_path / "sec_runtime" / "auth_tokens.json",
+                demo_mode=False,
+            )
+            with TestClient(sec_app, base_url="http://127.0.0.1") as client:
+                signup = client.post(
+                    "/api/auth/signup",
+                    json={"email": "admin@nhai.org", "password": "strong-password-2", "full_name": "Admin Two"},
+                )
+                self.assertEqual(signup.status_code, 201, signup.text)
+                tok = signup.json()["access_token"]
+                self.assertEqual(
+                    client.get("/api/runs", headers={"Authorization": f"Bearer {tok}"}).status_code,
+                    200,
+                )
+                login = client.post(
+                    "/api/auth/login",
+                    json={"email": "admin@nhai.org", "password": "strong-password-2"},
+                )
+                self.assertEqual(login.status_code, 200, login.text)
+                tok2 = login.json()["access_token"]
+                self.assertEqual(
+                    client.get("/api/runs", headers={"Authorization": f"Bearer {tok2}"}).status_code,
+                    200,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

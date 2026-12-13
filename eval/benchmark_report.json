@@ -1,6 +1,6 @@
 {
   "benchmark_version": "1.0.0",
-  "timestamp_utc": "2026-12-11T20:09:43.860145+00:00",
+  "timestamp_utc": "2026-12-13T09:02:18.297524+00:00",
   "dataset_size": 30,
   "cases_executed": 30,
   "cases_unsupported": 0,
@@ -63,8 +63,8 @@
     }
   },
   "failed_cases": [],
-  "runtime_seconds": 1.3031,
-  "peak_memory_mb": 595.3,
+  "runtime_seconds": 0.987,
+  "peak_memory_mb": 600.33,
   "cases": [
     {
       "case_id": "TCS-01",

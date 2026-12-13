@@ -37,11 +37,25 @@ from app_v2.db import (
     Tier,
     WORKSPACE_ROOT,
 )
+from dpr_database_v2.backend.app.db.common import path_in
 from dpr_database_v2.backend.app.db.curated_rules import list_curated_rules_catalog
+from dpr_database_v2.backend.app.db.local_ingestion import verified_bytes
 from dpr_database_v2.backend.app.db.pdf_io import read_pdf_info
 from dpr_database_v2.backend.app.db.raster_review import inspect_raster,review_raster,is_raster
 from dpr_database_v2.backend.app.db.standards_kb import list_standards_kb, search_standards_kb
 from app_v2.intake import MAX_UPLOAD_BYTES, UploadTooLargeError, store_uploaded_file
+from app_v2.officer_views import (
+    bulk_decide_findings,
+    get_finding_evidence_context,
+    get_ollama_readiness,
+    get_revision_diff,
+    get_run_diagnostics,
+    get_sheet_preview,
+    list_runs_overview,
+    list_standard_pdf_catalog,
+    render_file_page_png,
+    resolve_standard_pdf_path,
+)
 from app_v2.pdf_export import render_findings_pdf
 from app_v2.pipeline import MasterPipeline, PipelineBusy
 from app_v2.job_guard import BoundedJobManager, JobConflictError, JobQueueFullError
@@ -51,6 +65,7 @@ from app_v2.schemas import (
     AuthLoginRequest,
     AuthSignupRequest,
     BOQReviewRequest,
+    BulkFindingDecisionRequest,
     PolygonReviewRequest,
     AnalyticalRowsRequest,
     ChatAskRequest,
@@ -394,6 +409,7 @@ def create_app(
     docling_factory: Any | None = None,
     vlm_factory: Any | None = None,
     max_upload_bytes: int | None = None,
+    standards_dir: str | Path | None = None,
 ) -> FastAPI:
     """Construct the secured v2 FastAPI app.
 
@@ -413,6 +429,9 @@ def create_app(
 
     resolved_engine = engine or os.environ.get("DPR_V2_DB_ENGINE", "duckdb")
     resolved_model_dir = embed_model_dir if embed_model_dir is not None else os.environ.get("DPR_EMBED_MODEL")
+    resolved_standards_dir = Path(
+        standards_dir or os.environ.get("DPR_STANDARDS_PDF_DIR", WORKSPACE_ROOT / "standards_pdfs")
+    ).resolve()
     resolved_auth_file = auth_file if auth_file is not None else os.environ.get("DPR_V2_AUTH_FILE")
     if resolved_auth_file is None and not resolved_demo_mode:
         resolved_auth_file = resolved_data_dir / "auth_tokens.json"
@@ -507,6 +526,15 @@ def create_app(
     reviewer_role = require_roles("admin", "reviewer")
     admin_only = require_roles("admin")
 
+    def _issue_session_token(request: Request, user: dict[str, Any]) -> str:
+        if request.app.state.demo_mode:
+            return "demo-loopback-token"
+        return request.app.state.auth_store.issue_token(
+            principal_id=user["email"],
+            role=user["role"],
+            run_ids=("*",),
+        )
+
     @app.post("/api/auth/signup", status_code=201)
     def auth_signup(body: AuthSignupRequest, request: Request) -> dict[str, Any]:
         request.app.state.auth_rate_limiter.enforce(request)
@@ -517,11 +545,7 @@ def create_app(
                 full_name=body.full_name,
                 role="admin",
             )
-            token = request.app.state.auth_store.issue_token(
-                principal_id=user["email"],
-                role=user["role"],
-                run_ids=("*",),
-            )
+            token = _issue_session_token(request, user)
         except FileExistsError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
@@ -537,11 +561,7 @@ def create_app(
         )
         if user is None:
             raise HTTPException(status_code=401, detail="Invalid email or password")
-        token = request.app.state.auth_store.issue_token(
-            principal_id=user["email"],
-            role=user["role"],
-            run_ids=("*",),
-        )
+        token = _issue_session_token(request, user)
         return {"access_token": token, "token_type": "bearer", "user": user}
 
     def execute_pipeline(pipeline,run_id,req):
@@ -550,7 +570,7 @@ def create_app(
             schedule_pairs=[(x.left_file_id,x.right_file_id) for x in req.schedule_pairs],
             rule_targets=[(x.requirement_id,x.file_id) for x in req.rule_targets],max_findings=req.max_findings,
             gis_checks=[x.model_dump() for x in req.gis_checks],visual_tables=[x.model_dump() for x in req.visual_tables],
-            audit_profile=req.audit_profile,hygiene=req.hygiene,cad_vlm=req.cad_vlm,
+            audit_profile=req.audit_profile,cad_depth=req.cad_depth,hygiene=req.hygiene,cad_vlm=req.cad_vlm,
             seed_curated_rules=req.seed_curated_rules,max_vlm_pages=req.max_vlm_pages)
 
     @app.post("/api/runs/{run_id}/jobs/pipeline",status_code=202)
@@ -728,6 +748,16 @@ def create_app(
         db: DPRDatabase = Depends(get_db),
     ) -> list[dict[str, Any]]:
         return [row for row in db.list_runs() if principal.allows_run(row["run_id"])]
+
+    @app.get("/api/runs-overview")
+    def runs_overview(
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> list[dict[str, Any]]:
+        try:
+            return list_runs_overview(db, principal)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
 
     @app.get("/api/runs/{run_id}")
     def get_run(
@@ -1743,6 +1773,160 @@ def create_app(
             return db.index_standard_document(body, standard_title, edition, digest, page_texts)
         except Exception as exc:
             raise _map_db_error(exc) from exc
+
+    @app.get("/api/standards/documents")
+    def list_standard_documents(
+        body: Literal["IRC", "MoRTH", "NHAI", "Other"] | None = None,
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> dict[str, Any]:
+        _ = principal
+        try:
+            docs = list_standard_pdf_catalog(db, resolved_standards_dir)
+            if body is not None:
+                docs = [d for d in docs if d["body"] == body]
+            return {"documents": docs, "total": len(docs)}
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/standards/documents/{doc_id}/pdf")
+    def download_standard_pdf(
+        doc_id: str,
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> FileResponse:
+        _ = principal
+        try:
+            pdf_path, title = resolve_standard_pdf_path(db, doc_id, resolved_standards_dir)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", title)[:80] + ".pdf"
+        return FileResponse(
+            pdf_path,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="{safe_name}"'},
+        )
+
+    @app.get("/api/runs/{run_id}/diagnostics")
+    def run_diagnostics(
+        run_id: str,
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> dict[str, Any]:
+        authorize_run(principal, run_id)
+        try:
+            return get_run_diagnostics(db, run_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/runs/{run_id}/files/{file_id}/pages/{page_no}/image")
+    def run_file_page_image(
+        run_id: str,
+        file_id: str,
+        page_no: int,
+        scale: float = Query(default=1.0, ge=0.4, le=2.0),
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> FileResponse:
+        authorize_run(principal, run_id)
+        try:
+            img_path = render_file_page_png(db, run_id, file_id, page_no, scale=scale)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+        return FileResponse(img_path, media_type="image/png")
+
+    @app.get("/api/runs/{run_id}/files/{file_id}/sheet-preview")
+    def run_file_sheet_preview(
+        run_id: str,
+        file_id: str,
+        sheet: str = Query(..., min_length=1, max_length=128),
+        cell: str | None = Query(default=None, max_length=16),
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> dict[str, Any]:
+        authorize_run(principal, run_id)
+        try:
+            return get_sheet_preview(db, run_id, file_id, sheet_name=sheet, cell_ref=cell)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/runs/{run_id}/findings/{finding_id}/context")
+    def run_finding_context(
+        run_id: str,
+        finding_id: str,
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> dict[str, Any]:
+        authorize_run(principal, run_id)
+        try:
+            return get_finding_evidence_context(db, run_id, finding_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/runs/{run_id}/files/{file_id}/pdf")
+    def stream_run_file_pdf(
+        run_id: str,
+        file_id: str,
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> FileResponse:
+        authorize_run(principal, run_id)
+        try:
+            f, _ = verified_bytes(db, run_id, file_id)
+            if Path(f["relative_path"]).suffix.lower() != ".pdf":
+                raise ValueError("Full PDF viewer is only supported for PDF files")
+            pdf_path = path_in(db.op.run_root(run_id), f["relative_path"], exists=True)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(f.get("original_name") or pdf_path.name))[:96]
+        if not safe_name.lower().endswith(".pdf"):
+            safe_name += ".pdf"
+        return FileResponse(
+            pdf_path,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="{safe_name}"'},
+        )
+
+    @app.post("/api/runs/{run_id}/findings/bulk-decision")
+    def bulk_decide_run_findings(
+        run_id: str,
+        body: BulkFindingDecisionRequest,
+        principal: Principal = Depends(reviewer_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> dict[str, Any]:
+        authorize_run(principal, run_id)
+        try:
+            return bulk_decide_findings(
+                db,
+                run_id,
+                body.finding_ids,
+                decision=body.decision,
+                reviewer=principal.principal_id,
+                comment=body.comment,
+            )
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/runs/{run_id}/revision-diff")
+    def run_revision_diff(
+        run_id: str,
+        principal: Principal = Depends(any_role),
+        db: DPRDatabase = Depends(get_db),
+    ) -> dict[str, Any]:
+        authorize_run(principal, run_id)
+        try:
+            return get_revision_diff(db, run_id)
+        except Exception as exc:
+            raise _map_db_error(exc) from exc
+
+    @app.get("/api/system/ollama-status")
+    def system_ollama_status(
+        principal: Principal = Depends(any_role),
+    ) -> dict[str, Any]:
+        _ = principal
+        return get_ollama_readiness()
 
     return app
 

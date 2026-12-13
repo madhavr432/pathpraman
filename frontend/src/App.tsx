@@ -11,6 +11,7 @@ import {
 } from './components/PublicPages';
 import { Api, type AuthUser } from './api';
 import { DprReviewWorkbench } from './components/DprReviewWorkbench';
+import { FloatingChatbot } from './components/FloatingChatbot';
 
 const btn = 'px-3 py-2 rounded bg-primary text-white text-sm font-semibold disabled:opacity-50';
 const field = 'border border-outline-variant rounded p-2 bg-white text-sm w-full';
@@ -212,23 +213,26 @@ export default function App() {
   }
 
   return (
-    <PublicShell
-      currentRoute={route}
-      onNavigate={nav}
-      signedInName={user ? user.full_name?.trim() || user.email.split('@')[0] : null}
-      onSignOut={handleSignOut}
-    >
-      {route === 'about' ? (
-        <AboutPage onNavigate={nav} />
-      ) : route === 'capabilities' ? (
-        <CapabilitiesPage onNavigate={nav} />
-      ) : route === 'how-it-works' ? (
-        <HowItWorksPage onNavigate={nav} />
-      ) : route === 'technology' ? (
-        <TechnologyPage onNavigate={nav} />
-      ) : (
-        <PublicLandingPage onNavigate={nav} />
-      )}
-    </PublicShell>
+    <>
+      <PublicShell
+        currentRoute={route}
+        onNavigate={nav}
+        signedInName={user ? user.full_name?.trim() || user.email.split('@')[0] : null}
+        onSignOut={handleSignOut}
+      >
+        {route === 'about' ? (
+          <AboutPage onNavigate={nav} />
+        ) : route === 'capabilities' ? (
+          <CapabilitiesPage onNavigate={nav} />
+        ) : route === 'how-it-works' ? (
+          <HowItWorksPage onNavigate={nav} />
+        ) : route === 'technology' ? (
+          <TechnologyPage onNavigate={nav} />
+        ) : (
+          <PublicLandingPage onNavigate={nav} />
+        )}
+      </PublicShell>
+      <FloatingChatbot api={api || new Api('')} runId={null} />
+    </>
   );
 }
