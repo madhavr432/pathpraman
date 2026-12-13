@@ -1,15 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BookOpen,
   Bot,
+  ExternalLink,
   FileText,
   History,
   Loader2,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Plus,
   Send,
+  ShieldAlert,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type { Api, ChatAskResponse, ChatCitation, ChatSessionSummary, StandardDoc } from '../api';
+import { cleanDisplayText, formatShortFindingRef, humanizeEnum } from '../utils/formatters';
 
 interface FloatingChatbotProps {
   api: Api;
@@ -25,7 +32,109 @@ interface ChatTurn {
   content: string;
   citations?: ChatCitation[];
   mode?: string;
+  model?: string;
+  warnings?: string[];
 }
+
+const INLINE_TOKEN_RE = /(\*\*[^*]+\*\*|`[^`]+`|\[?FIND-[A-Za-z0-9]{8,64}\]?)/g;
+
+function renderInlineFormatted(
+  text: string,
+  onJumpToFinding?: (findingId: string) => void
+): React.ReactNode[] {
+  const parts = text.split(INLINE_TOKEN_RE);
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-primary">
+          {renderInlineFormatted(part.slice(2, -2), onJumpToFinding)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code key={idx} className="px-1 py-0.5 rounded bg-surface-container-low font-mono text-[11px] text-primary">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    const fidMatch = part.match(/^\[?(FIND-[A-Za-z0-9]{8,64})\]?$/i);
+    if (fidMatch) {
+      const fullId = fidMatch[1];
+      const shortLbl = formatShortFindingRef(fullId);
+      if (onJumpToFinding) {
+        return (
+          <button
+            key={idx}
+            type="button"
+            title={`Jump to ${fullId}`}
+            onClick={() => onJumpToFinding(fullId)}
+            className="inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded bg-warning-container/60 border border-warning/30 text-[10.5px] font-semibold text-primary hover:underline cursor-pointer"
+          >
+            {shortLbl}
+          </button>
+        );
+      }
+      return (
+        <span
+          key={idx}
+          title={fullId}
+          className="inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded bg-warning-container/60 border border-warning/30 text-[10.5px] font-semibold text-primary"
+        >
+          {shortLbl}
+        </span>
+      );
+    }
+    return <React.Fragment key={idx}>{cleanDisplayText(part)}</React.Fragment>;
+  });
+}
+
+const ChatMessageContent: React.FC<{
+  content: string;
+  onJumpToFinding?: (findingId: string) => void;
+}> = ({ content, onJumpToFinding }) => {
+  const lines = content.split(/\r?\n/);
+  return (
+    <div className="space-y-1.5 text-[12.5px] leading-relaxed text-primary">
+      {lines.map((rawLine, idx) => {
+        const line = rawLine.trimEnd();
+        if (!line.trim()) return <div key={idx} className="h-1" />;
+
+        const headMatch = line.match(/^#{1,4}\s+(.+)$/);
+        if (headMatch) {
+          return (
+            <div key={idx} className="font-semibold text-[13px] text-primary pt-1 border-b border-outline-variant/60 pb-0.5">
+              {renderInlineFormatted(headMatch[1], onJumpToFinding)}
+            </div>
+          );
+        }
+
+        const bulletMatch = line.match(/^\s*[-*•]\s+(.+)$/);
+        if (bulletMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="text-secondary font-bold mt-0.5">&bull;</span>
+              <span className="flex-1">{renderInlineFormatted(bulletMatch[1], onJumpToFinding)}</span>
+            </div>
+          );
+        }
+
+        const numMatch = line.match(/^\s*(\d+\.)\s+(.+)$/);
+        if (numMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-1.5 pl-1">
+              <span className="font-semibold text-secondary shrink-0">{numMatch[1]}</span>
+              <span className="flex-1">{renderInlineFormatted(numMatch[2], onJumpToFinding)}</span>
+            </div>
+          );
+        }
+
+        return <p key={idx}>{renderInlineFormatted(line, onJumpToFinding)}</p>;
+      })}
+    </div>
+  );
+};
 
 export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
   api,
@@ -35,6 +144,7 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
   onJumpToFinding,
 }) => {
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [language, setLanguage] = useState<'en' | 'hi'>('en');
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -68,6 +178,7 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
   const starterPrompts = runId
     ? [
         'Summarize critical & major issues in this DPR',
+        'What are the files uploaded in this DPR review?',
         'Why are chainage comparisons blocked by Appendix A-IV?',
         'What are the IRC:SP:84-2019 curve & shoulder limits?',
       ]
@@ -104,6 +215,8 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
           content: resp.answer,
           citations: resp.citations,
           mode: resp.mode,
+          model: resp.model,
+          warnings: resp.grounding_warnings,
         },
       ]);
       api
@@ -156,13 +269,17 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
     }
   }
 
+  const panelSizeCls = expanded
+    ? 'w-[min(640px,92vw)] h-[min(700px,84vh)]'
+    : 'w-[430px] max-w-[calc(100vw-2rem)] h-[580px] max-h-[calc(100vh-6rem)]';
+
   return (
     <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2">
       {open && (
         <div
           role="dialog"
           aria-label="Local AI DPR & Standards Assistant"
-          className="w-[410px] max-w-[calc(100vw-2rem)] h-[560px] max-h-[calc(100vh-6rem)] bg-white border border-outline-variant rounded-lg shadow-2xl flex flex-col overflow-hidden"
+          className={`${panelSizeCls} bg-white border border-outline-variant rounded-lg shadow-2xl flex flex-col overflow-hidden transition-all`}
         >
           {/* Header */}
           <div className="bg-primary text-on-primary px-4 py-3 flex items-center justify-between gap-2">
@@ -174,7 +291,9 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
                 </span>
               </div>
               <div className="text-[11px] opacity-85 truncate">
-                {runId ? 'Scoped to this DPR review + IRC/MoRTH codes' : 'Home mode — IRC, MoRTH & saved reviews'}
+                {runId
+                  ? 'Scoped to active DPR files, findings & IRC/MoRTH codes'
+                  : 'Home mode — IRC, MoRTH & saved reviews'}
               </div>
             </div>
 
@@ -186,6 +305,19 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
                 title="Switch response language"
               >
                 {language === 'en' ? 'EN' : 'हिंदी'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="p-1.5 rounded hover:bg-white/20 cursor-pointer"
+                title={expanded ? 'Compact view' : 'Expand assistant panel'}
+                aria-label={expanded ? 'Compact view' : 'Expand assistant panel'}
+              >
+                {expanded ? (
+                  <Minimize2 className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" aria-hidden="true" />
+                )}
               </button>
               <button
                 type="button"
@@ -234,7 +366,8 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
                   >
                     <div className="font-semibold text-primary truncate">{s.title}</div>
                     <div className="text-[11px] text-on-surface-variant">
-                      {s.scope_type} &middot; {s.language.toUpperCase()}
+                      {s.scope_type === 'review' ? 'DPR Review Scope' : 'Standards Home Scope'} &middot;{' '}
+                      {s.language.toUpperCase()}
                     </div>
                   </button>
                 ))
@@ -246,7 +379,7 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
                 <div className="space-y-2.5 text-[12px]">
                   <div className="bg-white border border-outline-variant rounded p-3 text-on-surface-variant">
                     {runId
-                      ? 'Ask me about critical/major discrepancies, Appendix A-IV chainage blocks, Excel errors, or IRC & MoRTH provisions for this DPR.'
+                      ? 'Ask me about uploaded files, critical/major discrepancies, Appendix A-IV chainage blocks, Excel errors, or IRC & MoRTH provisions for this DPR.'
                       : 'Ask me about IRC:SP:84, IRC:37, MoRTH 5th Revision specifications, HAM vs EPC schedules, or your saved DPR reviews.'}
                   </div>
                   <div className="space-y-1.5">
@@ -270,28 +403,71 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
                   key={m.id}
                   className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
                 >
-                  <div
-                    className={`max-w-[92%] rounded-lg px-3 py-2 text-[12.5px] whitespace-pre-wrap leading-relaxed ${
-                      m.role === 'user'
-                        ? 'bg-primary text-on-primary'
-                        : 'bg-white border border-outline-variant text-primary'
-                    }`}
-                  >
-                    {m.content}
-                  </div>
+                  {m.role === 'user' ? (
+                    <div className="max-w-[90%] rounded-lg px-3.5 py-2 text-[12.5px] leading-relaxed bg-primary text-on-primary shadow-sm">
+                      {m.content}
+                    </div>
+                  ) : (
+                    <div className="max-w-[96%] rounded-lg border border-outline-variant bg-white shadow-sm overflow-hidden">
+                      <div className="px-3 py-1.5 bg-surface-container-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-on-surface-variant">
+                        <span className="inline-flex items-center gap-1 font-semibold text-primary">
+                          <Sparkles className="w-3 h-3 text-secondary" aria-hidden="true" />
+                          <span>
+                            {m.mode === 'retrieval_only_fallback'
+                              ? 'Instant Grounded Retrieval Summary'
+                              : `Local AI Assistant${m.model ? ` (${m.model})` : ''}`}
+                          </span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[10px]">
+                          <ShieldAlert className="w-3 h-3 text-warning" aria-hidden="true" />
+                          <span>Officer Review Required</span>
+                        </span>
+                      </div>
+                      <div className="p-3">
+                        <ChatMessageContent content={m.content} onJumpToFinding={onJumpToFinding} />
+                      </div>
+                    </div>
+                  )}
+
                   {m.citations && m.citations.length > 0 && (
-                    <div className="mt-1.5 flex flex-wrap gap-1 max-w-[92%]">
+                    <div className="mt-1.5 flex flex-wrap gap-1.5 max-w-[96%]">
                       {m.citations.slice(0, 6).map((c, idx) => {
                         if (c.finding_id) {
+                          const shortRef = formatShortFindingRef(c.finding_id);
+                          const sev = humanizeEnum(c.severity || 'finding');
+                          const dom = humanizeEnum(c.domain || '');
                           return (
                             <button
                               key={idx}
                               type="button"
+                              title={`${c.finding_id}${c.title ? ` — ${cleanDisplayText(c.title)}` : ''}`}
                               onClick={() => onJumpToFinding?.(c.finding_id!)}
-                              className="px-2 py-0.5 rounded bg-warning-container/40 border border-warning/30 text-[10.5px] font-mono text-primary hover:underline cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-warning-container/60 border border-warning/30 text-[10.5px] font-medium text-primary hover:underline cursor-pointer"
                             >
-                              {c.finding_id}
+                              <span className="font-semibold">{shortRef}</span>
+                              <span>&middot;</span>
+                              <span>{sev}</span>
+                              {dom && dom !== '—' && (
+                                <>
+                                  <span>&middot;</span>
+                                  <span>{dom}</span>
+                                </>
+                              )}
                             </button>
+                          );
+                        }
+                        if (c.source_type === 'dpr_document' && c.file) {
+                          return (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-low border border-outline-variant text-[10.5px] text-primary"
+                            >
+                              <FileText className="w-3 h-3 text-secondary" aria-hidden="true" />
+                              <span>
+                                {cleanDisplayText(c.file)}
+                                {c.page != null ? ` p.${c.page}` : ''}
+                              </span>
+                            </span>
                           );
                         }
                         return (
@@ -299,13 +475,21 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
                             key={idx}
                             type="button"
                             onClick={() => void openCitationPdf(c)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-container/60 border border-secondary/30 text-[10.5px] text-primary hover:underline cursor-pointer"
+                            title={c.title || c.clause_ref}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-container/60 border border-secondary/30 text-[10.5px] font-medium text-primary hover:underline cursor-pointer"
                           >
-                            <FileText className="w-3 h-3" aria-hidden="true" />
+                            <BookOpen className="w-3 h-3" aria-hidden="true" />
                             <span>{c.clause_ref || c.title || c.id}</span>
+                            <ExternalLink className="w-2.5 h-2.5 opacity-70" aria-hidden="true" />
                           </button>
                         );
                       })}
+                    </div>
+                  )}
+
+                  {m.warnings && m.warnings.length > 0 && (
+                    <div className="mt-1 text-[10.5px] text-on-surface-variant max-w-[96%]">
+                      {m.warnings[0]}
                     </div>
                   )}
                 </div>
@@ -353,7 +537,7 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={runId ? 'Ask about this DPR or IRC/MoRTH...' : 'Ask IRC, MoRTH, or saved reviews...'}
+              placeholder={runId ? 'Ask about this DPR, files, or IRC/MoRTH...' : 'Ask IRC, MoRTH, or saved reviews...'}
               className="flex-1 border border-outline-variant rounded px-3 py-1.5 text-[12.5px] bg-background"
             />
             <button

@@ -36,10 +36,18 @@ import {
   type Run,
   type RunSummary,
 } from '../api';
+import { AgentWorkflowFlowView } from './AgentWorkflowFlowView';
 import { FindingEvidencePanel } from './FindingEvidencePanel';
 import { FloatingChatbot } from './FloatingChatbot';
 import { RunDiagnosticsView } from './RunDiagnosticsView';
 import { StandardsLibraryView } from './StandardsLibraryView';
+import {
+  cleanDisplayText,
+  deduplicateSourceLocation,
+  formatRuleMethod,
+  formatShortFindingRef,
+  humanizeEnum,
+} from '../utils/formatters';
 
 interface DprReviewWorkbenchProps {
   api: Api;
@@ -48,9 +56,13 @@ interface DprReviewWorkbenchProps {
   onGoToPreviousReviews?: () => void;
   onSignOut: () => void;
   initialRunId?: string;
-  initialMode?: 'setup' | 'review' | 'rules';
+  initialMode?: 'setup' | 'review' | 'rules' | 'agents';
   initialReviewSubTab?: 'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement';
   initialStep?: StepId;
+  initialProjectName?: string;
+  initialPackageMode?: 'Unknown' | 'HAM' | 'EPC';
+  initialRevisionLabel?: string;
+  initialParentRunId?: string | null;
 }
 
 type StepId = 1 | 2 | 3 | 4 | 5;
@@ -124,17 +136,27 @@ function severityBadgeClass(severity?: string): string {
   return 'bg-surface-container-low text-on-surface-variant border-outline-variant';
 }
 
-const HEX_UPLOAD_PREFIX_RE = /(?:uploads[/\\])?[a-f0-9]{16}_/gi;
 const EXCEL_ERR_TOKEN_RE = /#(?:REF!|N\/A|DIV\/0!|VALUE!|NAME\?|NUM!|NULL!|SPILL!|CALC!)/;
-
-function cleanDisplayText(raw?: unknown): string {
-  return String(raw ?? '').replace(HEX_UPLOAD_PREFIX_RE, '');
-}
 
 function isCachedExcelFinding(f: Finding): boolean {
   const method = String(f.rule_or_method || '');
   const title = String(f.title || '');
   return method.includes('cost_cached_error_v1') || title.startsWith('Cached spreadsheet error');
+}
+
+function isRepetitiveBulkRuleFinding(f: Finding): boolean {
+  if (isCachedExcelFinding(f)) return false;
+  const method = String(f.rule_or_method || '').toLowerCase();
+  return method === 'nh753b_chainage_basis_guard_v1' || method.startsWith('comparison:cmp-');
+}
+
+interface BulkRuleGroup {
+  key: string;
+  groupKind: string;
+  label: string;
+  clause?: string;
+  items: Finding[];
+  sampleSummary: string;
 }
 
 function extractExcelErrorToken(f: Finding): string {
@@ -168,13 +190,17 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
   initialMode,
   initialReviewSubTab = 'pending',
   initialStep = 1,
+  initialProjectName = '',
+  initialPackageMode = 'Unknown',
+  initialRevisionLabel = 'R1',
+  initialParentRunId = null,
 }) => {
-  const [workspaceMode, setWorkspaceMode] = useState<'setup' | 'review' | 'rules'>(
+  const [workspaceMode, setWorkspaceMode] = useState<'setup' | 'review' | 'rules' | 'agents'>(
     initialMode || (initialRunId ? 'review' : 'setup')
   );
-  const [reviewSubTab, setReviewSubTab] = useState<'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement'>(
-    initialReviewSubTab
-  );
+  const [reviewSubTab, setReviewSubTab] = useState<
+    'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement'
+  >(initialReviewSubTab);
   const [step, setStep] = useState<StepId>(initialStep);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -183,10 +209,10 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
   // Run management
   const [runs, setRuns] = useState<Run[]>([]);
   const [activeRunId, setActiveRunId] = useState(initialRunId);
-  const [newProjectName, setNewProjectName] = useState('');
-  const [newPackageMode, setNewPackageMode] = useState<'Unknown' | 'HAM' | 'EPC'>('Unknown');
-  const [newRevisionLabel, setNewRevisionLabel] = useState('R1');
-  const [newParentRunId, setNewParentRunId] = useState<string | null>(null);
+  const [newProjectName, setNewProjectName] = useState(initialProjectName);
+  const [newPackageMode, setNewPackageMode] = useState<'Unknown' | 'HAM' | 'EPC'>(initialPackageMode);
+  const [newRevisionLabel, setNewRevisionLabel] = useState(initialRevisionLabel);
+  const [newParentRunId, setNewParentRunId] = useState<string | null>(initialParentRunId);
 
   // Step 1: Rulebooks
   const [rulebook, setRulebook] = useState<RulebookResponse | null>(null);
@@ -245,7 +271,9 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
   const [tierFilter, setTierFilter] = useState<'all' | 'tier_1' | 'tier_2'>('all');
   const [findingQuery, setFindingQuery] = useState('');
   const [groupExcelErrors, setGroupExcelErrors] = useState<boolean>(true);
+  const [groupRepetitiveRules, setGroupRepetitiveRules] = useState<boolean>(true);
   const [expandedExcelGroups, setExpandedExcelGroups] = useState<Record<string, boolean>>({});
+  const [expandedRuleGroups, setExpandedRuleGroups] = useState<Record<string, boolean>>({});
   const [evidenceOpenIds, setEvidenceOpenIds] = useState<Record<string, boolean>>({});
   const [visibleCount, setVisibleCount] = useState<number>(50);
   const [decisionComment, setDecisionComment] = useState('');
@@ -328,7 +356,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
 
   async function selectRun(
     runId: string,
-    targetMode?: 'setup' | 'review' | 'rules',
+    targetMode?: 'setup' | 'review' | 'rules' | 'agents',
     targetSubTab?: 'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement'
   ) {
     setActiveRunId(runId);
@@ -486,10 +514,59 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
     [bucketFilteredFindings]
   );
 
+  const totalRepetitiveRuleCount = useMemo(
+    () => bucketFilteredFindings.filter((f) => isRepetitiveBulkRuleFinding(f)).length,
+    [bucketFilteredFindings]
+  );
+
   const displayFindings = useMemo(() => {
-    if (!groupExcelErrors) return filteredFindings;
-    return filteredFindings.filter((f) => !isCachedExcelFinding(f));
-  }, [filteredFindings, groupExcelErrors]);
+    return filteredFindings.filter((f) => {
+      if (groupExcelErrors && isCachedExcelFinding(f)) return false;
+      if (groupRepetitiveRules && isRepetitiveBulkRuleFinding(f)) return false;
+      return true;
+    });
+  }, [filteredFindings, groupExcelErrors, groupRepetitiveRules]);
+
+  const bulkRuleGroups = useMemo(() => {
+    if (!groupRepetitiveRules) return [] as BulkRuleGroup[];
+    const items = filteredFindings.filter((f) => isRepetitiveBulkRuleFinding(f));
+    const map = new Map<string, BulkRuleGroup>();
+    for (const f of items) {
+      const method = String(f.rule_or_method || '').toLowerCase();
+      const isGuard = method === 'nh753b_chainage_basis_guard_v1';
+      const clause = f.code_clause_ref ? String(f.code_clause_ref) : '';
+      const val = cleanDisplayText(f.value_a ?? '');
+      const key = isGuard ? 'chainage_basis_guard' : `rule::${clause}::${val}`;
+      let grp = map.get(key);
+      if (!grp) {
+        grp = {
+          key,
+          groupKind: isGuard ? 'Cross-Basis Chainage Guard' : 'Registered IRC / MoRTH Rule Check',
+          label: isGuard
+            ? 'Blocked Cross-Basis Chainage Comparisons (Missing Appendix A-IV Mapping)'
+            : `${clause || 'IRC / MoRTH Rule'} — Observed Value: ${val || '—'}`,
+          clause: clause || undefined,
+          items: [],
+          sampleSummary: '',
+        };
+        map.set(key, grp);
+      }
+      grp.items.push(f);
+    }
+    for (const grp of map.values()) {
+      const locs = Array.from(
+        new Set(
+          grp.items
+            .flatMap((x) => (Array.isArray(x.sources) ? x.sources : []))
+            .map((s) => cleanDisplayText(s.source_locator || ''))
+            .filter(Boolean)
+        )
+      );
+      grp.sampleSummary =
+        locs.slice(0, 4).join(' | ') + (locs.length > 4 ? ` (+${locs.length - 4} more locations)` : '');
+    }
+    return Array.from(map.values()).sort((a, b) => b.items.length - a.items.length);
+  }, [filteredFindings, groupRepetitiveRules]);
 
   const excelErrorGroups = useMemo(() => {
     if (!groupExcelErrors) return [] as ExcelErrorGroup[];
@@ -732,6 +809,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
       else if (st === 'dismissed') setReviewSubTab('declined');
       else setReviewSubTab('pending');
       if (isCachedExcelFinding(found)) setGroupExcelErrors(false);
+      if (isRepetitiveBulkRuleFinding(found)) setGroupRepetitiveRules(false);
     } else {
       setReviewSubTab('pending');
     }
@@ -785,7 +863,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
               <option value="">New DPR Review Run</option>
               {runs.map((r) => (
                 <option key={r.run_id} value={r.run_id}>
-                  {r.project_name || r.run_id}
+                  {r.project_name || 'Untitled Review'} ({String(r.revision_label || 'R1')})
                 </option>
               ))}
             </select>
@@ -840,6 +918,21 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                 <span>
                   Review &amp; Fails{activeRun ? `: ${activeRun.project_name || 'Active Run'}` : ''}
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceMode('agents')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm text-[12px] sm:text-[13px] font-semibold whitespace-nowrap cursor-pointer ${
+                  workspaceMode === 'agents'
+                    ? 'bg-primary text-on-primary'
+                    : 'text-on-surface-variant hover:bg-surface-container-low'
+                }`}
+              >
+                <Layers className="w-4 h-4" aria-hidden="true" />
+                <span>Agents &amp; Data Flow</span>
+                {jobRunning && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-current" aria-hidden="true" />
+                )}
               </button>
               <button
                 type="button"
@@ -1299,9 +1392,9 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                       {missingCompleteness.map((c) => (
                         <li key={c.item_id} className="p-2 bg-warning-container/60 border border-warning/20 rounded">
                           <span className="font-semibold text-warning">
-                            {c.category} — {c.required_document}
+                            {humanizeEnum(c.category)} — {cleanDisplayText(c.required_document)}
                           </span>{' '}
-                          ({c.effective_status || c.status})
+                          ({humanizeEnum(c.effective_status || c.status)})
                         </li>
                       ))}
                     </ul>
@@ -1408,14 +1501,29 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                   </p>
                 ) : (
                   <div className="space-y-2 text-[12px]">
-                    {Object.entries(extractOutputs).map(([fid, out]) => (
-                      <div key={fid} className="p-2.5 bg-white border border-outline-variant rounded">
-                        <div className="font-semibold text-primary">File {fid}: {String(out.status || 'extracted')}</div>
-                        <pre className="mt-1 whitespace-pre-wrap break-all text-[11px] text-on-surface-variant">
-                          {JSON.stringify(out, null, 2)}
-                        </pre>
-                      </div>
-                    ))}
+                    {Object.entries(extractOutputs).map(([fid, out]) => {
+                      const matchedFile = files.find((x) => x.file_id === fid);
+                      const fileName = matchedFile?.original_name || matchedFile?.filename || 'Uploaded Document';
+                      const metricBits = summarizeFileMetrics(
+                        (out.summary && typeof out.summary === 'object' ? out.summary : out) as Record<string, unknown>
+                      );
+                      return (
+                        <div key={fid} className="p-2.5 bg-white border border-outline-variant rounded space-y-1">
+                          <div className="font-semibold text-primary">
+                            {fileName} — {humanizeEnum(out.status || 'extracted')}
+                          </div>
+                          {metricBits.length > 0 && (
+                            <div className="text-on-surface-variant">{metricBits.join(' • ')}</div>
+                          )}
+                          <details className="text-[11px]">
+                            <summary className="cursor-pointer text-secondary font-medium">View raw extraction payload</summary>
+                            <pre className="mt-1 whitespace-pre-wrap break-all text-on-surface-variant">
+                              {JSON.stringify(out, null, 2)}
+                            </pre>
+                          </details>
+                        </div>
+                      );
+                    })}
                     {extractedSections.map((sec, idx) => (
                       <div key={idx} className="p-2.5 bg-white border border-outline-variant rounded">
                         <div className="font-semibold text-primary">
@@ -1458,16 +1566,16 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
             <div>
               <h2 className="text-[18px] font-semibold text-primary flex items-center gap-2">
                 <Play className="w-5 h-5 text-secondary" aria-hidden="true" />
-                <span>Step 4: Run Existing Backend Validations</span>
+                <span>Step 4: Run Automated DPR Validations</span>
               </h2>
               <p className="text-[13px] text-on-surface-variant mt-1">
-                Executes the local <code>MasterPipeline</code> job (<code>/api/runs/&#123;run_id&#125;/jobs/pipeline</code>) on selected files.
+                Coordinates local intake, extraction/OCR, engineering cross-checks, CAD visual inspection, and evidence guard agents across selected files.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="border border-outline-variant rounded p-4 space-y-3 bg-background">
-                <h3 className="text-[14px] font-semibold text-primary">Pipeline Options</h3>
+                <h3 className="text-[14px] font-semibold text-primary">Validation Options</h3>
                 <label className="block text-[13px]">
                   <span className="font-medium">Audit Profile</span>
                   <select
@@ -1475,8 +1583,8 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                     onChange={(e) => setAuditProfile(e.target.value as 'full_dpr' | 'standard')}
                     className="mt-1 w-full border border-outline-variant rounded-sm px-3 py-2 bg-white text-[13px]"
                   >
-                    <option value="full_dpr">full_dpr (Master DPR Pipeline — 100% OCR &amp; Semantic)</option>
-                    <option value="standard">standard (Lightweight Extraction &amp; Rules)</option>
+                    <option value="full_dpr">Full DPR Audit (100% OCR, Semantic &amp; Cross-Document Checks)</option>
+                    <option value="standard">Quick Check (Standard Extraction &amp; Rules)</option>
                   </select>
                 </label>
                 <label className="block text-[13px]">
@@ -1596,9 +1704,13 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold text-primary flex items-center gap-2">
                     {jobRunning && <Loader2 className="w-4 h-4 animate-spin text-secondary" aria-hidden="true" />}
-                    <span>Job Status: {job.status}</span>
+                    <span>Validation Job: {humanizeEnum(job.status)}</span>
                   </div>
-                  <span className="font-mono text-[11px] text-on-surface-variant">{job.job_id}</span>
+                  <span className="text-[11px] text-on-surface-variant">
+                    {job.status === 'running' || job.status === 'queued'
+                      ? 'Multi-agent pipeline running locally...'
+                      : 'Local execution update'}
+                  </span>
                 </div>
                 {job.error && <div className="text-error text-[12px]">{job.error}</div>}
               </div>
@@ -1609,7 +1721,8 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold text-primary flex items-center gap-2">
                     <span>
-                      Pipeline Status: {String(pipelineStatus.status || 'unknown')} ({String(pipelineStatus.stage || '')})
+                      Pipeline Status: {humanizeEnum(pipelineStatus.status || 'unknown')}
+                      {pipelineStatus.stage ? ` (${humanizeEnum(pipelineStatus.stage)})` : ''}
                     </span>
                   </div>
                   <span className="text-[12px] text-on-surface-variant">
@@ -1675,8 +1788,11 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
 
                 <details className="text-[12px]">
                   <summary className="cursor-pointer font-semibold text-primary">
-                    View raw pipeline status JSON
+                    Technical Details &amp; Raw Telemetry
                   </summary>
+                  {job && (
+                    <div className="mt-1 text-[11px] font-mono text-on-surface-variant">Job ID: {job.job_id}</div>
+                  )}
                   <pre className="mt-2 text-[11px] bg-white border border-outline-variant rounded p-2.5 overflow-x-auto">
                     {JSON.stringify(pipelineStatus, null, 2)}
                   </pre>
@@ -1701,6 +1817,14 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                 >
                   <Play className="w-4 h-4" aria-hidden="true" />
                   <span>{jobRunning ? 'Validation Running...' : 'Run Backend Validation'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceMode('agents')}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-sm border border-outline-variant bg-white text-primary text-[13px] font-semibold hover:bg-surface-container-low cursor-pointer"
+                >
+                  <Layers className="w-4 h-4" aria-hidden="true" />
+                  <span>Agents &amp; Data Flow</span>
                 </button>
                 <button
                   type="button"
@@ -1760,7 +1884,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                     <h2 className="text-[18px] font-semibold text-primary flex items-center gap-2">
                       <ClipboardCheck className="w-5 h-5 text-secondary" aria-hidden="true" />
                       <span>
-                        Officer Review Workspace &mdash; {activeRun?.project_name || activeRunId}
+                        Officer Review Workspace &mdash; {activeRun?.project_name || 'Active Review'}
                       </span>
                     </h2>
                     <p className="text-[13px] text-on-surface-variant mt-1">
@@ -1895,11 +2019,11 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="font-semibold text-[14px] text-primary">{j.title || j.item_id}</div>
                               <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px] font-semibold">
-                                {j.officer_decision?.decision || 'pending'}
+                                {humanizeEnum(j.officer_decision?.decision || 'pending')}
                               </span>
                             </div>
                             <div className="text-[12px] text-on-surface-variant">
-                              Category: <strong>{j.category || 'general'}</strong>
+                              Category: <strong>{humanizeEnum(j.category || 'general')}</strong>
                               {j.source_ref ? ` • Ref: ${j.source_ref}` : ''}
                               {j.officer_decision?.note ? ` • Note: ${j.officer_decision.note}` : ''}
                             </div>
@@ -1938,7 +2062,9 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                           return (
                             <div key={c.item_id} className="border border-outline-variant rounded p-3 bg-white text-[12px] space-y-1">
                               <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-primary">{c.required_document || c.category}</span>
+                                <span className="font-semibold text-primary">
+                                  {cleanDisplayText(c.required_document || humanizeEnum(c.category))}
+                                </span>
                                 <span
                                   className={`px-2 py-0.5 rounded-sm border text-[10.5px] font-bold uppercase ${
                                     eff === 'present'
@@ -1946,7 +2072,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                                       : 'bg-error-container text-error border-error/30'
                                   }`}
                                 >
-                                  {eff}
+                                  {humanizeEnum(eff)}
                                 </span>
                               </div>
                               <div className="text-on-surface-variant">{cleanDisplayText(c.source_locator || c.notes || '-')}</div>
@@ -2044,7 +2170,20 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                                 setVisibleCount(50);
                               }}
                             />
-                            <span>Group repeated Excel cell errors ({totalCachedExcelCount})</span>
+                            <span>Group Excel errors ({totalCachedExcelCount})</span>
+                          </label>
+                        )}
+                        {totalRepetitiveRuleCount > 0 && (
+                          <label className="inline-flex items-center gap-2 text-[12px] font-medium text-primary cursor-pointer select-none bg-white border border-outline-variant px-2.5 py-1.5 rounded-sm">
+                            <input
+                              type="checkbox"
+                              checked={groupRepetitiveRules}
+                              onChange={(e) => {
+                                setGroupRepetitiveRules(e.target.checked);
+                                setVisibleCount(50);
+                              }}
+                            />
+                            <span>Group chainage/rule checks ({totalRepetitiveRuleCount})</span>
                           </label>
                         )}
                       </div>
@@ -2059,7 +2198,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                     </div>
 
                     {/* Findings List */}
-                    {displayFindings.length === 0 && excelErrorGroups.length === 0 ? (
+                    {displayFindings.length === 0 && excelErrorGroups.length === 0 && bulkRuleGroups.length === 0 ? (
                       <div className="border border-outline-variant rounded p-6 text-center text-[13px] text-on-surface-variant bg-background">
                         No findings in <strong>{reviewSubTab}</strong> matching the current Severity / Tier / Search filters.
                       </div>
@@ -2084,12 +2223,12 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                                     </span>
                                     {f.domain && (
                                       <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px]">
-                                        {f.domain}
+                                        {humanizeEnum(f.domain)}
                                       </span>
                                     )}
                                     {f.tier && (
                                       <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px]">
-                                        {f.tier.replace('_', ' ').toUpperCase()}
+                                        {humanizeEnum(f.tier)}
                                       </span>
                                     )}
                                     {f.extraction_status && (
@@ -2100,11 +2239,11 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                                             : 'bg-warning-container text-on-warning-container border-warning/30'
                                         }`}
                                       >
-                                        Extraction: {f.extraction_status}
+                                        Extraction: {humanizeEnum(f.extraction_status)}
                                       </span>
                                     )}
                                     <span className="text-[12px] font-semibold text-secondary">
-                                      Decision: {f.review_status === 'dismissed' ? 'declined' : f.review_status}
+                                      Decision: {humanizeEnum(f.review_status)}
                                     </span>
                                     {revisionDiff?.has_prior_run &&
                                       (revisionDiff.still_open_ids.includes(f.finding_id) ? (
@@ -2117,11 +2256,16 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                                         </span>
                                       ) : null)}
                                   </div>
-                                  <span className="font-mono text-[11px] text-on-surface-variant">{f.finding_id}</span>
+                                  <span
+                                    title={f.finding_id}
+                                    className="font-mono text-[11px] text-on-surface-variant"
+                                  >
+                                    {formatShortFindingRef(f.finding_id)}
+                                  </span>
                                 </div>
 
                                 <div className="text-[14px] font-semibold text-primary">
-                                  {cleanDisplayText(f.title || f.rule_or_method || f.description || f.message || 'Finding')}
+                                  {cleanDisplayText(f.title || formatRuleMethod(f.rule_or_method) || f.description || f.message || 'Finding')}
                                 </div>
                                 {(f.description || f.message) && (
                                   <p className="text-[13px] text-on-surface-variant">
@@ -2137,7 +2281,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                                 {Array.isArray(f.sources) && f.sources.length > 0 && (
                                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                                     {f.sources.map((src, sIdx) => {
-                                      const cleanLoc = cleanDisplayText(src.source_locator || '');
+                                      const cleanLoc = deduplicateSourceLocation(src);
                                       const badgeParts: string[] = [];
                                       if (src.page_number != null) badgeParts.push(`Page ${src.page_number}`);
                                       if (src.slide_number != null) badgeParts.push(`Slide ${src.slide_number}`);
@@ -2150,7 +2294,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                                           className="text-[12px] bg-surface-container-low border border-outline-variant px-2.5 py-1.5 rounded space-y-0.5"
                                         >
                                           <div className="flex items-center justify-between gap-2 font-semibold text-primary">
-                                            <span>{src.source_label || src.source_role || `Source ${sIdx + 1}`}</span>
+                                            <span>{humanizeEnum(src.source_label || src.source_role || `Source ${sIdx + 1}`)}</span>
                                             {badgeParts.length > 0 && (
                                               <span className="text-[10.5px] font-mono text-secondary">
                                                 {badgeParts.join(' • ')}
@@ -2158,7 +2302,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                                             )}
                                           </div>
                                           {cleanLoc && (
-                                            <div className="font-mono text-[11px] text-on-surface-variant break-all">
+                                            <div className="text-[11.5px] text-on-surface-variant break-words">
                                               {cleanLoc}
                                             </div>
                                           )}
@@ -2238,6 +2382,89 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                                   >
                                     Show 50 more findings ({visibleCount} / {displayFindings.length} shown)
                                   </button>
+                                </div>
+                              )}
+
+                              {bulkRuleGroups.length > 0 && (
+                                <div className="border-t border-outline-variant pt-4 mt-4 space-y-2.5">
+                                  <h3 className="text-[14px] font-semibold text-primary">
+                                    Grouped Chainage Guard &amp; Bulk Rule Evaluations ({bulkRuleGroups.length} groups,{' '}
+                                    {bulkRuleGroups.reduce((acc, g) => acc + g.items.length, 0)} items)
+                                  </h3>
+                                  {bulkRuleGroups.map((grp) => {
+                                    const isExpanded = Boolean(expandedRuleGroups[grp.key]);
+                                    return (
+                                      <div
+                                        key={grp.key}
+                                        className="border border-outline-variant rounded bg-surface-container-low p-3 space-y-2"
+                                      >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <div className="space-y-0.5">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <span className="px-2 py-0.5 rounded-sm border text-[11px] font-bold bg-white text-primary border-outline-variant">
+                                                {grp.groupKind}
+                                              </span>
+                                              <span className="text-[13px] font-semibold text-primary">
+                                                {grp.label} ({grp.items.length} items)
+                                              </span>
+                                            </div>
+                                            {grp.sampleSummary && (
+                                              <div className="text-[11.5px] text-on-surface-variant">
+                                                Locations: {grp.sampleSummary}
+                                              </div>
+                                            )}
+                                          </div>
+                                          <div className="flex flex-wrap gap-2">
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() =>
+                                                void handleBulkDecision(
+                                                  grp.items.map((x) => x.finding_id),
+                                                  'confirm',
+                                                  grp.groupKind
+                                                )
+                                              }
+                                              className="px-3 py-1 rounded-sm bg-primary text-on-primary text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                                            >
+                                              Confirm All ({grp.items.length})
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() =>
+                                                void handleBulkDecision(
+                                                  grp.items.map((x) => x.finding_id),
+                                                  'dismiss',
+                                                  grp.groupKind
+                                                )
+                                              }
+                                              className="px-3 py-1 rounded-sm border border-error/40 bg-error-container/30 text-error text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                                            >
+                                              Decline All ({grp.items.length})
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setExpandedRuleGroups((prev) => ({
+                                                  ...prev,
+                                                  [grp.key]: !prev[grp.key],
+                                                }))
+                                              }
+                                              className="px-3 py-1 rounded-sm border border-outline-variant bg-white text-primary text-[12px] font-semibold cursor-pointer"
+                                            >
+                                              {isExpanded ? 'Hide items' : `Inspect ${grp.items.length} items`}
+                                            </button>
+                                          </div>
+                                        </div>
+                                        {isExpanded && (
+                                          <div className="space-y-2 pt-2 border-t border-outline-variant">
+                                            {grp.items.slice(0, 50).map((f) => renderFindingCard(f))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
                                 </div>
                               )}
 
@@ -2336,6 +2563,82 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                 )}
               </div>
             )}
+          </section>
+        )}
+
+        {/* VIEW 5: MULTI-AGENT PIPELINE & DATA FLOW */}
+        {workspaceMode === 'agents' && (
+          <section className="space-y-4">
+            <div className="bg-surface border border-outline-variant rounded p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[16px] font-semibold text-primary flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-secondary" aria-hidden="true" />
+                  <span>
+                    Multi-Agent Pipeline &amp; Data Flow
+                    {activeRun ? ` — ${activeRun.project_name || 'Active Run'}` : ''}
+                  </span>
+                </h2>
+                <p className="text-[12.5px] text-on-surface-variant mt-0.5">
+                  {activeRunId
+                    ? `Live local execution state (${
+                        pipelineStatus?.stage ? humanizeEnum(String(pipelineStatus.stage)) : 'Queued / Idle'
+                      }${
+                        pipelineStatus?.files_total
+                          ? ` • ${String(pipelineStatus.files_done ?? 0)}/${String(pipelineStatus.files_total)} files`
+                          : ''
+                      }).`
+                    : 'No active DPR run selected — showing end-to-end local multi-agent architecture.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {activeRunId && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void refreshRunData(activeRunId)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-outline-variant bg-white text-[12px] font-semibold text-primary hover:bg-surface-container-low cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Refresh Status</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWorkspaceMode('review');
+                        setReviewSubTab('pending');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-primary text-on-primary text-[12px] font-semibold cursor-pointer"
+                    >
+                      <span>Open Review &amp; Fails</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+                {!activeRunId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorkspaceMode('setup');
+                      setStep(1);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-primary text-on-primary text-[12px] font-semibold cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Upload &amp; Start Run</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <AgentWorkflowFlowView
+              mode={activeRunId ? 'live' : 'architecture'}
+              pipelineStatus={pipelineStatus}
+              filesCount={files.length}
+              findingsCount={findings.length}
+              judgementCount={judgementItems.length}
+              reviewedCount={decisionBucketCounts.confirmed + decisionBucketCounts.declined}
+            />
           </section>
         )}
       </main>

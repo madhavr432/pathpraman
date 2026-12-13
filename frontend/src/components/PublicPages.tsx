@@ -27,6 +27,7 @@ import {
   FolderPlus,
 } from 'lucide-react';
 import { HERO_HIGHWAY_IMAGE, AUTH_CORRIDOR_IMAGE, type AppRoute } from '../constants/assets';
+import { AgentWorkflowFlowView } from './AgentWorkflowFlowView';
 
 interface PublicPageProps {
   onNavigate: (route: AppRoute) => void;
@@ -675,6 +676,11 @@ export const HowItWorksPage: React.FC<PublicPageProps> = ({ onNavigate }) => {
         ))}
       </section>
 
+      <section className="bg-surface border border-outline-variant rounded p-6 flex flex-col gap-4">
+        <h2 className="text-[18px] font-semibold text-on-surface">Multi-Agent Workflow &amp; Local Data Flow</h2>
+        <AgentWorkflowFlowView mode="architecture" />
+      </section>
+
       <section className="bg-primary-container border border-outline-variant rounded p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-col gap-1 max-w-2xl">
           <h2 className="text-[18px] font-semibold text-on-primary-container">Ready to inspect a DPR package?</h2>
@@ -697,15 +703,15 @@ export const HowItWorksPage: React.FC<PublicPageProps> = ({ onNavigate }) => {
 
 export const TechnologyPage: React.FC<PublicPageProps> = () => {
   const subsystems = [
-    { title: 'Document extraction engine', desc: 'Parses multi-volume PDFs, XLSX BOQs, and PPTX decks into structured sections and cell coordinates.' },
-    { title: 'OCR pipeline', desc: 'Extracts text from scanned engineering annexures while flagging low-confidence pages for review.' },
-    { title: 'Semantic retrieval', desc: 'Indexes extracted DPR chunks to surface relevant clauses with page numbers and confidence scores.' },
-    { title: 'GIS processing', desc: 'Parses KML/KMZ alignments, chainage markers, ROW boundaries, and terrain elevation profiles.' },
-    { title: 'Engineering validation engine', desc: 'Evaluates length, gradient, earthwork, and BOQ arithmetic against configurable IRC tolerances.' },
-    { title: 'Processing pipeline', desc: 'Asynchronous background jobs with real-time status polling and explicit warning/failure reporting.' },
-    { title: 'Database & evidence storage', desc: 'Persists project metadata, validation runs, observations, and exact document source locators.' },
-    { title: 'Authentication & access control', desc: 'Backend-enforced session authentication with reviewer and administrator role boundaries.' },
-    { title: 'Report generation', desc: 'Compiles reviewed observations, calculations, and limitations into downloadable PDF and JSON exports.' },
+    { title: 'Document extraction engine', desc: 'Parses multi-volume PDFs, XLSX BOQs, and PPTX decks into structured sections, tables, and cell coordinates (PyPDF, Docling, OpenPyXL).' },
+    { title: 'Offline OCR pipeline', desc: 'Extracts text from scanned engineering annexures via RapidOCR while tagging low-confidence pages for officer inspection.' },
+    { title: 'Hybrid semantic retrieval', desc: 'Indexes extracted DPR chunks locally via all-MiniLM-L6-v2 (sqlite-vec + FTS5) to ground Q&A with exact page locators.' },
+    { title: 'GIS alignment processing', desc: 'Parses KML/KMZ corridors via pure-Python UTM projection, computing geodesic length and disconnected segments.' },
+    { title: 'Engineering & IRC rule engine', desc: 'Deterministic Python/SQL reconciliation for structure counts, pavement layers, RECAP costs, and IRC:SP:84 / SP:23 rules.' },
+    { title: 'Multi-agent local orchestration', desc: 'Single-owner bounded execution pipeline with real-time stage telemetry, 1-model VRAM guard, and explicit warning disclosures.' },
+    { title: 'Dual canonical database', desc: 'SQLite WAL (operational state, FTS5, vectors) + DuckDB (normalized analytical tables) + relative evidence PNG crop storage.' },
+    { title: 'Targeted CAD & VLM inspection', desc: 'Bounding-box CropBox rendering and local Ollama Qwen2.5-VL 3B inspection for A1 drawings and raster figures.' },
+    { title: 'Local AI assistant & audit exports', desc: 'Grounded Qwen 2.5 7B bilingual assistant (EN/हिंदी) plus structured PDF and JSON exports requiring officer sign-off.' },
   ];
 
   return (
@@ -713,38 +719,14 @@ export const TechnologyPage: React.FC<PublicPageProps> = () => {
       <section className="flex flex-col gap-1 max-w-3xl">
         <span className="font-mono text-[12px] text-secondary">04. System Architecture</span>
         <h1 className="font-display text-[26px] md:text-[30px] font-bold text-on-surface">
-          Technology & Engineering Architecture
+          Technology &amp; Multi-Agent Data Flow Architecture
         </h1>
         <p className="text-[14px] text-on-surface-variant">
-          Built on a React + TypeScript workbench connected to a backend validation service with background job orchestration, Gemini semantic analysis, and evidence persistence.
+          Built on a React + TypeScript workbench connected to a 100% local Python FastAPI service with dual SQLite WAL + DuckDB storage, deterministic cross-check agents, and local Ollama Qwen models.
         </p>
       </section>
 
-      <section className="bg-surface border border-outline-variant rounded p-6 flex flex-col gap-4">
-        <h2 className="text-[18px] font-semibold text-on-surface">End-to-End Processing & Validation Architecture</h2>
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 items-stretch">
-          <div className="p-4 rounded bg-primary-container border border-primary/20 flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-primary uppercase">1. Frontend Workbench</span>
-            <span className="text-[15px] font-semibold text-on-primary-container">React + TypeScript</span>
-            <p className="text-[13px] text-on-primary-container">Tailwind CSS, interactive GIS vector canvas, synchronized elevation profile.</p>
-          </div>
-          <div className="p-4 rounded bg-surface-container-low border border-outline-variant flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-secondary uppercase">2. API & Auth Gateway</span>
-            <span className="text-[15px] font-semibold text-on-surface">Express REST API</span>
-            <p className="text-[13px] text-on-surface-variant">Role-based access control, upload validation, job polling endpoints.</p>
-          </div>
-          <div className="p-4 rounded bg-surface-container-low border border-outline-variant flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-secondary uppercase">3. Extraction & Validation</span>
-            <span className="text-[15px] font-semibold text-on-surface">Document & GIS Workers</span>
-            <p className="text-[13px] text-on-surface-variant">PDF/XLSX parser, KML geometry & Gemini semantic retrieval.</p>
-          </div>
-          <div className="p-4 rounded bg-surface-container-low border border-outline-variant flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-secondary uppercase">4. Evidence & Reports</span>
-            <span className="text-[15px] font-semibold text-on-surface">Persistent Store & Export</span>
-            <p className="text-[13px] text-on-surface-variant">Source locators, reviewer decisions, PDF and JSON audit export.</p>
-          </div>
-        </div>
-      </section>
+      <AgentWorkflowFlowView mode="architecture" />
 
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {subsystems.map((sub) => (

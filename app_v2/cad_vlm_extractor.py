@@ -343,7 +343,7 @@ def _validate_loopback_endpoint(endpoint: str) -> str:
     return endpoint
 
 
-def _bound_vlm_image_bytes(image_bytes: bytes, max_side: int = 1280) -> bytes:
+def _bound_vlm_image_bytes(image_bytes: bytes, max_side: int = 1024) -> bytes:
     """Downscale oversized PNGs safely before Ollama VLM inference while passing non-image test blobs untouched."""
     try:
         with Image.open(io.BytesIO(image_bytes)) as img:
@@ -421,7 +421,8 @@ class LocalOllamaVLMClient:
                     raise TypeError("images must contain bytes or base64 strings")
             payload["images"] = encoded
 
-        client_kwargs: dict[str, Any] = {"timeout": self.timeout, "trust_env": False}
+        timeout_cfg = httpx.Timeout(self.timeout, connect=5.0)
+        client_kwargs: dict[str, Any] = {"timeout": timeout_cfg, "trust_env": False}
         if self._transport is not None:
             client_kwargs["transport"] = self._transport
 

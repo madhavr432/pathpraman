@@ -48,8 +48,9 @@ class MasterPipeline:
                 else:
                     try:self.semantic._get_repo();semantic_ready=True
                     except Exception:semantic_reason="Semantic initialization failed"
-            with self.db.lock:
-                return self._run_locked(run,file_ids,ocr,semantic,semantic_ready,semantic_reason,eff_ocr,eff_passages,schedule_pairs or [],rule_targets or [],max_findings,gis_checks or [],visual_tables or [],audit_profile,cad_depth,run_hygiene,run_cad_vlm,run_seed_rules,eff_vlm)
+            # Each repository, vector, ingestion, OCR, validation, and finding call acquires db.lock
+            # only for its own short DB transaction so read endpoints stay responsive during long runs.
+            return self._run_locked(run,file_ids,ocr,semantic,semantic_ready,semantic_reason,eff_ocr,eff_passages,schedule_pairs or [],rule_targets or [],max_findings,gis_checks or [],visual_tables or [],audit_profile,cad_depth,run_hygiene,run_cad_vlm,run_seed_rules,eff_vlm)
         finally:self._active=None;self._gate.release()
     def _run_locked(self,run,file_ids,ocr_enabled,semantic_requested,semantic_ready,semantic_reason,ocr_budget,passage_budget,pairs,targets,limit,gis_checks,visual_tables,audit_profile="standard",cad_depth="standard",run_hygiene=False,run_cad_vlm=False,run_seed_rules=False,max_vlm_pages=5):
         db=self.db;db.get_run(run)

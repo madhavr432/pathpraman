@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, ExternalLink, FileText, Globe, Loader2, Search } from 'lucide-react';
 import type { Api, RulebookResponse, Row, StandardDoc } from '../api';
+import { humanizeEnum } from '../utils/formatters';
 
 interface StandardsLibraryViewProps {
   api: Api;
@@ -254,7 +255,7 @@ export const StandardsLibraryView: React.FC<StandardsLibraryViewProps> = ({
                             {clause}
                           </span>
                           <span className="text-[11px] text-secondary font-medium">
-                            {String(r.verification_status || r.status || 'curated')}
+                            {humanizeEnum(r.verification_status || r.status || 'curated')}
                           </span>
                         </div>
                         <div className="text-[13px] font-semibold text-primary">

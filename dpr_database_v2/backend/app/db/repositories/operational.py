@@ -50,6 +50,14 @@ class OperationalRepository:
         t=now()
         with self.lock,self.conn:
             self.get_run(run_id); self.conn.execute('UPDATE runs SET current_stage=?,status=?,updated_at=?,error_summary=? WHERE run_id=?',(stage,status,t,error_summary,run_id)); self.insert('pipeline_events',dict(event_id=uid(),run_id=run_id,stage=stage,level='error' if status=='failed' else 'warning' if status=='completed_with_warnings' else 'info',message=error_summary or status,created_at=t))
+    def recover_orphaned_runs(self):
+        """Mark runs left in 'processing' after an unclean shutdown as failed/interrupted."""
+        stale=self.rows("SELECT run_id, current_stage FROM runs WHERE status='processing'")
+        recovered=[]
+        for row in stale:
+            self.update_run_stage(row['run_id'],'interrupted','failed',error_summary='Pipeline interrupted by previous server shutdown/restart; re-run validation to complete.')
+            recovered.append(row['run_id'])
+        return recovered
     def log_event(self,run_id,stage,level,message,started_at=None,ended_at=None):
         with self.lock,self.conn: self.insert('pipeline_events',dict(event_id=uid(),run_id=run_id,stage=stage,level=level,message=message,started_at=started_at,ended_at=ended_at,created_at=now()))
     def save_completeness_items(self,run_id,items):

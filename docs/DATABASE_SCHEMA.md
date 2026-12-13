@@ -382,9 +382,15 @@ Current V2 contract. SQLite operational state and DuckDB engineering rows share 
 | `revision` | VARCHAR | Nullable |
 | `extraction_status` | VARCHAR | NOT NULL |
 
-## Semantic storage
+## Semantic, Chatbot & Standards storage
 
 `chunks`: id, chunk_id, passage_id, run_id, file_id, source_sha256, source_path, page, locator, section, kind, edition, revision, start_char, end_char, text, model_id, vector. 384 float32 values (1536-byte BLOB). FTS5 indexes text/section/locator.
+
+Chatbot & Standards tables in `schema.sql`:
+- `chat_sessions`: `session_id`, `run_id` (`NULL` for Home scope), `scope_type` (`home` | `review`), `title`, `language` (`en` | `hi`), `created_at`, `updated_at`.
+- `chat_messages`: `message_id`, `session_id`, `run_id`, `role` (`user` | `assistant`), `content`, `citations_json`, `mode`, `llm_status`, `created_at`.
+- `standard_documents`: `doc_id`, `body` (`IRC` | `MoRTH` | `NHAI` | `Other`), `standard_title`, `edition`, `sha256` (UNIQUE), `page_count`, `created_at`.
+- `standard_doc_chunks` & `standard_doc_chunks_fts`: chunked PDF text (`chunk_id`, `doc_id`, `page_number`, `locator`, `text`) kept synchronized via FTS5 insert/delete triggers.
 
 ## Integration rules
 

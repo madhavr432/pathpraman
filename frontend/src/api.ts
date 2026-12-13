@@ -257,6 +257,10 @@ export type ChatCitation = {
   doc_id?: string;
   title?: string;
   clause_ref?: string;
+  severity?: string;
+  domain?: string;
+  file?: string;
+  page?: number | null;
   source_a?: string;
   source_b?: string;
   mvp_check_status?: string;
@@ -401,15 +405,6 @@ export class Api {
     const data = new FormData();
     data.append('file', file);
     return this.json<Row>(runPath(id) + '/uploads', { method: 'POST', body: data });
-  }
-
-  uploadBatch(id: string, files: File[]) {
-    const data = new FormData();
-    for (const file of files) data.append('files', file);
-    return this.json<{ run_id: string; uploaded_count: number; files: Row[] }>(runPath(id) + '/uploads/batch', {
-      method: 'POST',
-      body: data,
-    });
   }
 
   uploadWithProgress(

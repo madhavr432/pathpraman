@@ -463,6 +463,7 @@ def create_app(
                 auth_file=resolved_auth_file,
             )
         with DPRDatabase(resolved_data_dir, engine=resolved_engine) as db:
+            db.op.recover_orphaned_runs()
             app.state.db = db
             app.state.auth_store = auth_store
             app.state.user_store = UserAccountStore(resolved_data_dir / "users.json")

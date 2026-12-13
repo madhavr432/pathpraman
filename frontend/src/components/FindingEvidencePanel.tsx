@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, FileText, Image as ImageIcon, Loader2, Table2 } from 'lucide-react';
 import type { Api, FindingContextResponse, SheetPreview } from '../api';
+import { humanizeEnum } from '../utils/formatters';
 import { AuthBlobImage } from './AuthBlobImage';
 
 interface FindingEvidencePanelProps {
@@ -131,12 +132,12 @@ export const FindingEvidencePanel: React.FC<FindingEvidencePanelProps> = ({
               <span>{src.location_label}</span>
             </div>
             <div className="flex items-center gap-2 text-[11px]">
-              <span className="uppercase px-1.5 py-0.5 rounded bg-surface-container-low border border-outline-variant">
-                {src.source_label}
+              <span className="px-1.5 py-0.5 rounded bg-surface-container-low border border-outline-variant font-medium">
+                {humanizeEnum(src.source_label)}
               </span>
               {src.extraction_status && (
-                <span className="uppercase px-1.5 py-0.5 rounded bg-surface-container-low border border-outline-variant">
-                  {src.extraction_status}
+                <span className="px-1.5 py-0.5 rounded bg-surface-container-low border border-outline-variant font-medium">
+                  {humanizeEnum(src.extraction_status)}
                 </span>
               )}
             </div>

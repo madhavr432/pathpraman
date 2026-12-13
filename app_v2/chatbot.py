@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
+import uuid
 from collections import Counter
+from pathlib import Path
 from typing import Any
 
 from app_v2.cad_vlm_extractor import LocalOllamaVLMClient
@@ -107,9 +110,31 @@ class DPRChatbotService:
     def _is_pipeline_llm_busy(self) -> bool:
         return bool(self._pipeline is not None and getattr(self._pipeline, "_active", None) is not None)
 
-    def _gather_home_runs_overview(self, query: str) -> dict[str, Any]:
+    def _db_lock_busy(self) -> bool:
+        lock = getattr(self._db, "lock", None)
+        if lock is None:
+            return False
+        acquired = lock.acquire(blocking=False)
+        if acquired:
+            lock.release()
+            return False
+        return True
+
+    def _open_readonly_sqlite(self) -> sqlite3.Connection | None:
+        root = getattr(self._db, "root", None)
+        if not root:
+            return None
+        db_file = Path(root) / "app.sqlite"
+        if not db_file.is_file():
+            return None
+        conn = sqlite3.connect(f"file:{db_file.as_posix()}?mode=ro", uri=True, timeout=1.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only=ON")
+        return conn
+
+    def _wants_runs_overview(self, query: str) -> bool:
         low = query.casefold()
-        wants_runs = any(
+        return any(
             k in low
             for k in (
                 "run",
@@ -128,7 +153,9 @@ class DPRChatbotService:
                 "nh753b",
             )
         )
-        if not wants_runs:
+
+    def _gather_home_runs_overview(self, query: str) -> dict[str, Any]:
+        if not self._wants_runs_overview(query):
             return {"runs": []}
 
         runs = self._db.list_runs()[:5]
@@ -152,12 +179,52 @@ class DPRChatbotService:
                 continue
         return {"runs": summaries}
 
-    def _gather_review_context(self, run_id: str, query: str) -> dict[str, Any]:
-        summary = self._db.get_run_summary(run_id)
-        files = self._db.list_files(run_id)
-        completeness = self._db.list_completeness(run_id)
-        judgement = self._db.list_judgement(run_id)
+    def _gather_home_runs_readonly(self, conn: sqlite3.Connection, query: str) -> dict[str, Any]:
+        if not self._wants_runs_overview(query):
+            return {"runs": []}
+        rows = conn.execute("SELECT * FROM runs ORDER BY created_at DESC, run_id LIMIT 5").fetchall()
+        summaries: list[dict[str, Any]] = []
+        for row in rows:
+            r = dict(row)
+            rid = r["run_id"]
+            file_count = conn.execute("SELECT COUNT(*) FROM files WHERE run_id=?", (rid,)).fetchone()[0]
+            missing_blank = conn.execute(
+                "SELECT COUNT(*) FROM completeness_items WHERE run_id=? AND status IN ('missing','blank','uncertain')",
+                (rid,),
+            ).fetchone()[0]
+            sev_rows = conn.execute(
+                "SELECT severity, COUNT(*) AS n FROM findings WHERE run_id=? GROUP BY severity",
+                (rid,),
+            ).fetchall()
+            sevs = {sr["severity"]: sr["n"] for sr in sev_rows}
+            summaries.append(
+                {
+                    "run_id": rid,
+                    "project_name": r["project_name"],
+                    "package_mode": r["package_mode"],
+                    "revision_label": r.get("revision_label", "R1"),
+                    "status": r["status"],
+                    "file_count": file_count,
+                    "missing_blank_count": missing_blank,
+                    "findings_by_severity": sevs,
+                }
+            )
+        return {"runs": summaries}
 
+    def _assemble_review_context(
+        self,
+        *,
+        run_row: dict[str, Any],
+        files: list[dict[str, Any]],
+        completeness: list[dict[str, Any]],
+        judgement: list[dict[str, Any]],
+        all_findings: list[dict[str, Any]],
+        findings_by_severity: dict[str, int],
+        missing_blank_count: int,
+        analytical_summary: dict[str, Any],
+        dpr_passages: list[dict[str, Any]],
+        query: str,
+    ) -> dict[str, Any]:
         missing_or_blank = [
             {
                 "item_id": c["item_id"],
@@ -176,16 +243,18 @@ class DPRChatbotService:
         req_domains = _detect_domains(query)
 
         strict_sev = req_sev if (req_sev and not req_domains and not explicit_ids) else None
-        all_findings = self._db.list_findings(run_id, severity=strict_sev)
+        candidate_findings = (
+            [f for f in all_findings if f.get("severity") == strict_sev] if strict_sev else all_findings
+        )
         matched_findings: list[dict[str, Any]] = []
         if explicit_ids:
-            matched_findings.extend(f for f in all_findings if f["finding_id"].upper() in explicit_ids)
+            matched_findings.extend(f for f in candidate_findings if f["finding_id"].upper() in explicit_ids)
 
         raw_tokens = re.findall(r"[a-z0-9\.\-_]+", query.casefold())
         q_tokens = [t for t in raw_tokens if len(t) >= 3 or t in {"bc", "re"}]
         scored: list[tuple[float, dict[str, Any]]] = []
         seen_ids = {f["finding_id"] for f in matched_findings}
-        for f in all_findings:
+        for f in candidate_findings:
             if f["finding_id"] in seen_ids:
                 continue
             sc = 0.0
@@ -220,7 +289,19 @@ class DPRChatbotService:
         if req_domains:
             per_domain_cap = max(2, target_cap // len(req_domains))
             for dom in req_domains:
-                dom_cap = 3 if (dom == "completeness" and (req_sev == "critical" or "appendix" in query.casefold() or "appendices" in query.casefold() or "annexure" in query.casefold())) else per_domain_cap
+                dom_cap = (
+                    3
+                    if (
+                        dom == "completeness"
+                        and (
+                            req_sev == "critical"
+                            or "appendix" in query.casefold()
+                            or "appendices" in query.casefold()
+                            or "annexure" in query.casefold()
+                        )
+                    )
+                    else per_domain_cap
+                )
                 dom_added = 0
                 seen_titles: set[str] = set()
                 for _, f in scored:
@@ -245,7 +326,8 @@ class DPRChatbotService:
 
         sev_display = {"critical": 0, "major": 1, "minor": 2, "advisory": 3}
         ordered_findings = [
-            f for _, f in sorted(
+            f
+            for _, f in sorted(
                 enumerate(matched_findings[:target_cap]),
                 key=lambda pair: (sev_display.get(str(pair[1].get("severity") or "").lower(), 9), pair[0]),
             )
@@ -268,7 +350,50 @@ class DPRChatbotService:
             for f in ordered_findings
         ]
 
-        # Lightweight DuckDB analytical rollups (never dump raw thousands of rows)
+        pending_judgement = [
+            {
+                "item_id": j["item_id"],
+                "category": j.get("category"),
+                "title": j["title"],
+                "status": (j.get("officer_decision") or {}).get("decision") or "pending",
+            }
+            for j in judgement
+        ]
+        files_info = [
+            {
+                "name": f["original_name"],
+                "ext": f.get("extension"),
+                "size_mb": round((f.get("size_bytes") or 0) / (1024 * 1024), 2),
+                "status": f.get("ingestion_status") or "queued",
+                "pages": f.get("page_count"),
+                "sheets": f.get("sheet_count"),
+                "slides": f.get("slide_count"),
+            }
+            for f in files[:30]
+        ]
+
+        return {
+            "run": run_row,
+            "file_count": len(files),
+            "file_names": [f["original_name"] for f in files[:30]],
+            "files_info": files_info,
+            "missing_blank_count": missing_blank_count,
+            "missing_or_blank_items": missing_or_blank[:10],
+            "findings_by_severity": findings_by_severity,
+            "domain_counts": dict(Counter(f["domain"] for f in all_findings)),
+            "top_findings": compact_findings,
+            "judgement_checklist": pending_judgement[:8],
+            "analytical": analytical_summary,
+            "dpr_passages": dpr_passages,
+        }
+
+    def _gather_review_context(self, run_id: str, query: str) -> dict[str, Any]:
+        summary = self._db.get_run_summary(run_id)
+        files = self._db.list_files(run_id)
+        completeness = self._db.list_completeness(run_id)
+        judgement = self._db.list_judgement(run_id)
+        all_findings = self._db.list_findings(run_id)
+
         analytical_summary: dict[str, Any] = {}
         try:
             curves = self._db.analytical.list_rows(run_id, "curve_rows")
@@ -296,7 +421,6 @@ class DPRChatbotService:
         except Exception:
             pass
 
-        # Hybrid RAG over indexed DPR documents (fails gracefully if model/index missing)
         dpr_passages: list[dict[str, Any]] = []
         if self._semantic is not None and self._semantic.is_enabled:
             try:
@@ -314,31 +438,86 @@ class DPRChatbotService:
             except (SemanticDisabledError, ValueError, Exception):
                 pass
 
-        pending_judgement = [
-            {
-                "item_id": j["item_id"],
-                "category": j.get("category"),
-                "title": j["title"],
-                "status": (j.get("officer_decision") or {}).get("decision") or "pending",
-            }
-            for j in judgement
+        return self._assemble_review_context(
+            run_row=summary["run"],
+            files=files,
+            completeness=completeness,
+            judgement=judgement,
+            all_findings=all_findings,
+            findings_by_severity=summary["findings_by_severity"],
+            missing_blank_count=summary["missing_blank_count"],
+            analytical_summary=analytical_summary,
+            dpr_passages=dpr_passages,
+            query=query,
+        )
+
+    def _gather_review_context_readonly(self, conn: sqlite3.Connection, run_id: str, query: str) -> dict[str, Any]:
+        run_r = conn.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        if run_r is None:
+            raise ValueError("record not found in requested run")
+        run_row = dict(run_r)
+        files = [
+            dict(r)
+            for r in conn.execute("SELECT * FROM files WHERE run_id=? ORDER BY relative_path", (run_id,)).fetchall()
         ]
+        completeness = [
+            dict(r)
+            for r in conn.execute("SELECT * FROM completeness_items WHERE run_id=?", (run_id,)).fetchall()
+        ]
+        judgement = [
+            dict(r)
+            for r in conn.execute("SELECT * FROM judgement_items WHERE run_id=?", (run_id,)).fetchall()
+        ]
+        all_findings = [
+            dict(r)
+            for r in conn.execute("SELECT * FROM findings WHERE run_id=? ORDER BY finding_id", (run_id,)).fetchall()
+        ]
+        src_rows = conn.execute(
+            """
+            SELECT fs.*, f.relative_path
+            FROM finding_sources fs
+            JOIN findings fn ON fn.finding_id = fs.finding_id
+            LEFT JOIN files f ON f.file_id = fs.file_id
+            WHERE fn.run_id=?
+            """,
+            (run_id,),
+        ).fetchall()
+        sources_by_fid: dict[str, dict[str, Any]] = {}
+        for sr in src_rows:
+            s = dict(sr)
+            fid = s["finding_id"]
+            slot = sources_by_fid.setdefault(fid, {})
+            label = s.get("source_label")
+            if label in ("source_a", "source_b") and label not in slot:
+                slot[label] = {
+                    "file": s.get("relative_path"),
+                    "page": s.get("page_number"),
+                    "sheet": s.get("sheet_name"),
+                    "cell": s.get("cell_ref"),
+                    "slide": s.get("slide_number"),
+                    "ref": s.get("source_locator"),
+                }
+        for f in all_findings:
+            pair = sources_by_fid.get(f["finding_id"], {})
+            f.setdefault("source_a", pair.get("source_a"))
+            f.setdefault("source_b", pair.get("source_b"))
 
-        return {
-            "run": summary["run"],
-            "file_count": summary["file_count"],
-            "file_names": [f["original_name"] for f in files[:20]],
-            "missing_blank_count": summary["missing_blank_count"],
-            "missing_or_blank_items": missing_or_blank[:10],
-            "findings_by_severity": summary["findings_by_severity"],
-            "domain_counts": dict(Counter(f["domain"] for f in self._db.list_findings(run_id))),
-            "top_findings": compact_findings,
-            "judgement_checklist": pending_judgement[:8],
-            "analytical": analytical_summary,
-            "dpr_passages": dpr_passages,
-        }
+        sev_counts = dict(Counter(f["severity"] for f in all_findings))
+        missing_blank_count = sum(1 for c in completeness if c["status"] in ("missing", "blank", "uncertain"))
+        return self._assemble_review_context(
+            run_row=run_row,
+            files=files,
+            completeness=completeness,
+            judgement=judgement,
+            all_findings=all_findings,
+            findings_by_severity=sev_counts,
+            missing_blank_count=missing_blank_count,
+            analytical_summary={},
+            dpr_passages=[],
+            query=query,
+        )
 
-    def _gather_standards_context(self, query: str) -> dict[str, Any]:
+    def _gather_standards_context(self, query: str, *, ro_conn: sqlite3.Connection | None = None) -> dict[str, Any]:
         body_filter = _detect_body_filter(query)
         kb_hits = search_standards_kb(query, body=body_filter, top_k=4)
         if not kb_hits:
@@ -346,7 +525,35 @@ class DPRChatbotService:
 
         pdf_hits: list[dict[str, Any]] = []
         try:
-            pdf_hits = self._db.search_standard_documents(query, body=body_filter, top_k=3)
+            if ro_conn is not None:
+                tokens = re.findall(r"[A-Za-z0-9]{2,}", query)
+                if tokens:
+                    fts_q = " OR ".join(f'"{t}"' for t in tokens[:8])
+                    sql = (
+                        "SELECT d.doc_id, d.standard_title, d.edition, d.body, c.page_number, c.locator, c.chunk_text "
+                        "FROM standard_doc_chunks_fts fts "
+                        "JOIN standard_doc_chunks c ON c.rowid = fts.rowid "
+                        "JOIN standard_documents d ON d.doc_id = c.doc_id "
+                        "WHERE standard_doc_chunks_fts MATCH ?"
+                    )
+                    args: list[Any] = [fts_q]
+                    if body_filter:
+                        sql += " AND d.body=?"
+                        args.append(body_filter)
+                    sql += " ORDER BY bm25(standard_doc_chunks_fts) LIMIT 3"
+                    pdf_hits = [
+                        {
+                            "doc_id": r["doc_id"],
+                            "standard_title": r["standard_title"],
+                            "edition": r["edition"],
+                            "page_number": r["page_number"],
+                            "locator": r["locator"],
+                            "text": r["chunk_text"],
+                        }
+                        for r in ro_conn.execute(sql, tuple(args)).fetchall()
+                    ]
+            else:
+                pdf_hits = self._db.search_standard_documents(query, body=body_filter, top_k=3)
         except Exception:
             pdf_hits = []
 
@@ -455,6 +662,32 @@ class DPRChatbotService:
                 ),
                 f"Severities: {json.dumps(review_ctx['findings_by_severity'])}",
             ]
+            wants_files = (not has_findings) or any(
+                w in q_low
+                for w in (
+                    "file",
+                    "files",
+                    "upload",
+                    "uploaded",
+                    "document",
+                    "documents",
+                    "package",
+                    "manifest",
+                    "list",
+                    "pdf",
+                    "xlsx",
+                    "pptx",
+                    "kmz",
+                )
+            )
+            if review_ctx.get("files_info") and wants_files:
+                file_items = [
+                    f"{fi['name']} ({str(fi.get('ext') or '').upper()}, {fi['size_mb']} MB, {fi['status']})"
+                    for fi in review_ctx["files_info"][:25]
+                ]
+                rev_lines.append(f"Uploaded Files ({review_ctx['file_count']}): " + "; ".join(file_items))
+            elif review_ctx.get("file_names"):
+                rev_lines.append("Uploaded Files: " + ", ".join(review_ctx["file_names"][:15]))
             wants_analytical = (not has_findings) or any(w in q_low for w in ("curve", "kmz", "alignment", "length", "radius", "tcs", "schedule"))
             if review_ctx["analytical"] and wants_analytical:
                 rev_lines.append(f"Analytical: {json.dumps(review_ctx['analytical'], ensure_ascii=False)}")
@@ -535,6 +768,7 @@ class DPRChatbotService:
     def _fallback_answer(
         self,
         *,
+        query: str = "",
         language: str,
         std_ctx: dict[str, Any],
         home_runs: dict[str, Any] | None,
@@ -557,6 +791,17 @@ class DPRChatbotService:
                 f"\n- Files: {review_ctx['file_count']} | Missing/Blank items: {review_ctx['missing_blank_count']}"
                 f"\n- Findings: critical={sevs.get('critical', 0)}, major={sevs.get('major', 0)}, minor={sevs.get('minor', 0)}, advisory={sevs.get('advisory', 0)}"
             )
+            q_low = (query or "").casefold()
+            wants_files = (not review_ctx["top_findings"]) or any(
+                w in q_low
+                for w in ("file", "files", "upload", "uploaded", "document", "documents", "package", "manifest", "list")
+            )
+            if review_ctx.get("files_info") and wants_files:
+                lines.append(f"\n**Uploaded Files ({review_ctx['file_count']}):**")
+                for fi in review_ctx["files_info"][:25]:
+                    lines.append(
+                        f"- `{fi['name']}` ({str(fi.get('ext') or '').upper()}, {fi['size_mb']} MB, status=`{fi['status']}`)"
+                    )
             if review_ctx["top_findings"]:
                 lines.append("\n**Top Matching Findings:**")
                 for f in review_ctx["top_findings"][:4]:
@@ -629,23 +874,53 @@ class DPRChatbotService:
         if language not in ("en", "hi"):
             raise ValueError("Unsupported language; choose 'en' or 'hi'")
 
-        if run_id is not None:
-            self._db.get_run(run_id)
+        lock_busy = self._db_lock_busy()
+        pipeline_busy = self._is_pipeline_llm_busy() or lock_busy
+        is_live_session = bool(session_id and session_id.startswith("CHAT-LIVE-"))
 
-        if session_id is not None:
-            existing = self._db.get_chat_session(session_id)
-            if existing["run_id"] != run_id:
-                raise ValueError("Chat session does not belong to requested run scope")
-            active_session_id = session_id
-            history = self._db.list_chat_messages(active_session_id, limit=12)
-        else:
-            title = query[:72]
-            active_session_id = self._db.create_chat_session(run_id=run_id, title=title, language=language)
-            history = []
+        ro_conn: sqlite3.Connection | None = None
+        try:
+            if lock_busy:
+                ro_conn = self._open_readonly_sqlite()
+                std_ctx = self._gather_standards_context(query, ro_conn=ro_conn)
+                if run_id is not None:
+                    if ro_conn is None:
+                        raise ValueError("Database locked by active pipeline")
+                    review_ctx = self._gather_review_context_readonly(ro_conn, run_id, query)
+                    home_runs = None
+                else:
+                    review_ctx = None
+                    home_runs = (
+                        self._gather_home_runs_readonly(ro_conn, query)
+                        if ro_conn is not None
+                        else {"runs": []}
+                    )
+                active_session_id = session_id or f"CHAT-LIVE-{run_id or 'home'}-{uuid.uuid4().hex[:8]}"
+                history: list[dict[str, Any]] = []
+            else:
+                if run_id is not None:
+                    self._db.get_run(run_id)
 
-        std_ctx = self._gather_standards_context(query)
-        review_ctx = self._gather_review_context(run_id, query) if run_id is not None else None
-        home_runs = self._gather_home_runs_overview(query) if run_id is None else None
+                if session_id is not None and not is_live_session:
+                    existing = self._db.get_chat_session(session_id)
+                    if existing["run_id"] != run_id:
+                        raise ValueError("Chat session does not belong to requested run scope")
+                    active_session_id = session_id
+                    history = self._db.list_chat_messages(active_session_id, limit=12)
+                else:
+                    title = query[:72]
+                    active_session_id = self._db.create_chat_session(
+                        run_id=run_id, title=title, language=language
+                    )
+                    history = []
+
+                std_ctx = self._gather_standards_context(query)
+                review_ctx = self._gather_review_context(run_id, query) if run_id is not None else None
+                home_runs = self._gather_home_runs_overview(query) if run_id is None else None
+        finally:
+            if ro_conn is not None:
+                ro_conn.close()
+
         citations = self._build_citations(std_ctx, review_ctx)
 
         grounding_warnings: list[str] = []
@@ -656,18 +931,21 @@ class DPRChatbotService:
 
         allowed_fids = {f["finding_id"] for f in review_ctx["top_findings"]} if review_ctx else set()
 
-        if self._is_pipeline_llm_busy():
+        if pipeline_busy:
             mode = "retrieval_only_fallback"
             llm_status = "busy_pipeline_active"
             model_used = getattr(self._llm, "text_model", "qwen2.5:7b")
             answer = self._fallback_answer(
+                query=query,
                 language=language,
                 std_ctx=std_ctx,
                 home_runs=home_runs,
                 review_ctx=review_ctx,
                 reason="MasterPipeline is active",
             )
-            grounding_warnings.append("Local Ollama skipped while MasterPipeline is active to respect 1-model VRAM guard.")
+            grounding_warnings.append(
+                "Local Ollama skipped while MasterPipeline is active to avoid pipeline lock & respect 1-model VRAM guard."
+            )
         else:
             prompt = self._build_prompt(
                 query=query,
@@ -697,6 +975,7 @@ class DPRChatbotService:
                 mode = "retrieval_only_fallback"
                 reason = str(res.get("reason") or "Ollama unavailable")
                 answer = self._fallback_answer(
+                    query=query,
                     language=language,
                     std_ctx=std_ctx,
                     home_runs=home_runs,
@@ -705,15 +984,19 @@ class DPRChatbotService:
                 )
                 grounding_warnings.append(f"Returned deterministic grounded summary ({reason}).")
 
-        user_msg_id = self._db.add_chat_message(active_session_id, "user", query, citations=[])
-        asst_msg_id = self._db.add_chat_message(
-            active_session_id,
-            "assistant",
-            answer,
-            citations=citations,
-            mode=mode,
-            llm_status=llm_status,
-        )
+        if lock_busy:
+            user_msg_id = f"MSG-{uuid.uuid4().hex[:16]}"
+            asst_msg_id = f"MSG-{uuid.uuid4().hex[:16]}"
+        else:
+            user_msg_id = self._db.add_chat_message(active_session_id, "user", query, citations=[])
+            asst_msg_id = self._db.add_chat_message(
+                active_session_id,
+                "assistant",
+                answer,
+                citations=citations,
+                mode=mode,
+                llm_status=llm_status,
+            )
 
         return {
             "session_id": active_session_id,

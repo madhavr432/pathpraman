@@ -11,6 +11,7 @@ import {
   Table2,
 } from 'lucide-react';
 import type { Api, RunDiagnosticsResponse, SheetPreview } from '../api';
+import { formatShortFindingRef, humanizeEnum } from '../utils/formatters';
 import { AuthBlobImage } from './AuthBlobImage';
 import { FindingEvidencePanel, SheetMiniTable } from './FindingEvidencePanel';
 
@@ -292,13 +293,18 @@ export const RunDiagnosticsView: React.FC<RunDiagnosticsViewProps> = ({
                         {c.severity || 'major'}
                       </span>
                       <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px]">
-                        {c.tier || 'tier_1'}
+                        {humanizeEnum(c.tier || 'tier_1')}
                       </span>
                       <span className="text-[12px] font-medium text-secondary">
-                        Review: {c.review_status}
+                        Review: {humanizeEnum(c.review_status)}
                       </span>
                     </div>
-                    <span className="font-mono text-[11px] text-on-surface-variant">{c.finding_id}</span>
+                    <span
+                      title={c.finding_id}
+                      className="font-mono text-[11px] text-on-surface-variant"
+                    >
+                      {formatShortFindingRef(c.finding_id)}
+                    </span>
                   </div>
                   <div className="text-[14px] font-semibold text-primary">{c.title}</div>
                   {c.locations.length > 0 && (

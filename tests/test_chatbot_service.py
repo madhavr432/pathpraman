@@ -239,6 +239,52 @@ class Phase2ChatbotServiceTests(unittest.TestCase):
                 self.assertIn(major_fid, res["answer"])
                 self.assertIn(crit_fid, res["answer"])
 
+    def test_uploaded_files_question_and_nonblocking_when_db_lock_held(self) -> None:
+        import threading
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with DPRDatabase(tmp, engine="sqlite_test") as db:
+                semantic, run_id, _ = self._seed_review_run(db, tmp)
+                llm = _FakeOnlineLLM("Uploaded files: Schedule B (NH-753B).pdf and PATSC PPT (NH-753B).pptx.")
+                bot = DPRChatbotService(db, semantic=semantic, llm_client=llm)
+
+                # Prompt includes exact uploaded filenames even when findings exist.
+                res_idle = bot.ask(message="what are the files i just uploaded?", run_id=run_id)
+                self.assertIn("Schedule B (NH-753B).pdf", llm.calls[-1]["prompt"])
+                self.assertIn("PATSC PPT (NH-753B).pptx", llm.calls[-1]["prompt"])
+                self.assertEqual(res_idle["mode"], "grounded_llm")
+
+                # Simulate MasterPipeline holding db.lock on another thread: chatbot must NOT deadlock.
+                lock_held = threading.Event()
+                release_lock = threading.Event()
+
+                def hold_db_lock() -> None:
+                    with db.lock:
+                        lock_held.set()
+                        release_lock.wait(timeout=5.0)
+
+                t = threading.Thread(target=hold_db_lock, daemon=True)
+                t.start()
+                self.assertTrue(lock_held.wait(timeout=2.0))
+                try:
+                    res_busy = bot.ask(message="what are the files i just uploaded?", run_id=run_id)
+                    self.assertEqual(res_busy["mode"], "retrieval_only_fallback")
+                    self.assertEqual(res_busy["llm_status"], "busy_pipeline_active")
+                    self.assertIn("Schedule B (NH-753B).pdf", res_busy["answer"])
+                    self.assertIn("PATSC PPT (NH-753B).pptx", res_busy["answer"])
+                finally:
+                    release_lock.set()
+                    t.join(timeout=2.0)
+
+                # Follow-up reusing transient CHAT-LIVE-* session after lock releases works cleanly.
+                followup = bot.ask(
+                    message="Any critical items?",
+                    run_id=run_id,
+                    session_id=res_busy["session_id"],
+                )
+                self.assertEqual(followup["mode"], "grounded_llm")
+                self.assertFalse(followup["session_id"].startswith("CHAT-LIVE-"))
+
 
 if __name__ == "__main__":
     unittest.main()

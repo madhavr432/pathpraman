@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { History, Loader2, Plus } from 'lucide-react';
 import type { Api, RunOverview } from '../api';
+import { humanizeEnum } from '../utils/formatters';
 
 interface PreviousReviewsViewProps {
   api: Api;
@@ -120,7 +121,7 @@ export const PreviousReviewsView: React.FC<PreviousReviewsViewProps> = ({
                     </div>
                   </div>
                   <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px] font-semibold">
-                    {r.status || 'created'}
+                    {humanizeEnum(r.status || 'queued')}
                   </span>
                 </div>
 
@@ -180,7 +181,7 @@ export const PreviousReviewsView: React.FC<PreviousReviewsViewProps> = ({
                       onClick={() => onStartRevision(r)}
                       className="px-3 py-1.5 rounded-sm border border-secondary/40 bg-secondary-container/40 text-primary text-[12px] font-semibold cursor-pointer"
                     >
-                      Upload Revised DPR (R2)
+                      Upload Revised DPR ({r.revision_label === 'R2' ? 'R3' : 'R2'})
                     </button>
                   )}
                 </div>

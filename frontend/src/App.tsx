@@ -25,9 +25,13 @@ export default function App() {
   const guestApi = useMemo(() => new Api(''), []);
   const [workbenchTarget, setWorkbenchTarget] = useState<{
     runId?: string;
-    mode?: 'setup' | 'review' | 'rules';
+    mode?: 'setup' | 'review' | 'rules' | 'agents';
     subTab?: 'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement';
     step?: 1 | 2 | 3 | 4;
+    projectName?: string;
+    packageMode?: 'Unknown' | 'HAM' | 'EPC';
+    revisionLabel?: string;
+    parentRunId?: string | null;
   }>({});
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
@@ -99,9 +103,13 @@ export default function App() {
 
   const openWorkbench = (target: {
     runId?: string;
-    mode?: 'setup' | 'review' | 'rules';
+    mode?: 'setup' | 'review' | 'rules' | 'agents';
     subTab?: 'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement';
     step?: 1 | 2 | 3 | 4;
+    projectName?: string;
+    packageMode?: 'Unknown' | 'HAM' | 'EPC';
+    revisionLabel?: string;
+    parentRunId?: string | null;
   }) => {
     setWorkbenchTarget(target);
     enterRoute('workbench');
@@ -116,6 +124,10 @@ export default function App() {
         initialMode={workbenchTarget.mode}
         initialReviewSubTab={workbenchTarget.subTab}
         initialStep={workbenchTarget.step}
+        initialProjectName={workbenchTarget.projectName}
+        initialPackageMode={workbenchTarget.packageMode}
+        initialRevisionLabel={workbenchTarget.revisionLabel}
+        initialParentRunId={workbenchTarget.parentRunId}
         onBackToHome={() => nav('landing')}
         onGoToPreviousReviews={() => nav('previous-reviews')}
         onSignOut={handleSignOut}
@@ -260,6 +272,18 @@ export default function App() {
             }
             onOpenFiles={(runId) => openWorkbench({ runId, mode: 'setup', step: 3 })}
             onStartNew={() => openWorkbench({ runId: '', mode: 'setup', step: 2 })}
+            onStartRevision={(r) =>
+              openWorkbench({
+                runId: '',
+                mode: 'setup',
+                step: 2,
+                projectName: r.project_name || '',
+                packageMode:
+                  r.package_mode === 'HAM' || r.package_mode === 'EPC' ? r.package_mode : 'Unknown',
+                revisionLabel: r.revision_label === 'R2' ? 'R3' : 'R2',
+                parentRunId: r.run_id,
+              })
+            }
             onNeedSignIn={() => nav('login')}
           />
         ) : route === 'rules' ? (
