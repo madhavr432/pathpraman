@@ -299,6 +299,7 @@ def run_hygiene_and_domain_scanners(
     counts: Any,
     *,
     max_findings_budget: int,
+    progress_cb: Any = None,
 ) -> dict[str, Any]:
     """Run PDF metadata leaks, PPTX hygiene, workbook audit, KMZ linemerge, and completeness checks."""
     summary: dict[str, Any] = {
@@ -346,6 +347,8 @@ def run_hygiene_and_domain_scanners(
         info = manifest[fid]
         fname = Path(info["relative_path"]).name
         ext = Path(info["relative_path"]).suffix.lower()
+        if progress_cb is not None:
+            progress_cb("intake", fname)
         try:
             _, data = verified_bytes(db, run_id, fid)
         except Exception:
@@ -487,6 +490,8 @@ def run_hygiene_and_domain_scanners(
             if primary_kmz is None:
                 primary_kmz = kmz_summary
 
+    if progress_cb is not None:
+        progress_cb("engineering", "Cross-Doc RECAP / Schedule / Structure / KMZ checks")
     _cross_check_pptx_vs_kmz(db, run_id, pptx_lengths, primary_kmz, counts)
 
     if all_cost_figures:
@@ -578,6 +583,7 @@ def run_cad_cropbox_and_vlm(
     warnings: Any,
     counts: Any,
     cad_depth: str = "standard",
+    progress_cb: Any = None,
 ) -> list[dict[str, Any]]:
     """Inspect vector/raster PDFs using CropBox clipping and run bounded sequential VLM extraction on flagged pages."""
     cad_results: list[dict[str, Any]] = []
@@ -591,6 +597,9 @@ def run_cad_cropbox_and_vlm(
     seen_cad_hashes: set[str] = set()
 
     for fid in sorted(valid_ids - standard_ids):
+        if vlm_budget_left <= 0:
+            warnings("VLM page budget reached; remaining drawing PDFs deferred")
+            break
         info = manifest[fid]
         fname = Path(info["relative_path"]).name
         if Path(info["relative_path"]).suffix.lower() != ".pdf":
@@ -600,6 +609,8 @@ def run_cad_cropbox_and_vlm(
             if file_sha in seen_cad_hashes:
                 continue
             seen_cad_hashes.add(file_sha)
+        if progress_cb is not None:
+            progress_cb("cad_vlm", f"{fname} (scanning drawing pages)")
         try:
             _, data = verified_bytes(db, run_id, fid)
             scan = detect_mirrored_or_raster_pages(
@@ -641,6 +652,8 @@ def run_cad_cropbox_and_vlm(
                 continue
 
             vlm_budget_left -= 1
+            if progress_cb is not None:
+                progress_cb("cad_vlm", f"{fname} (page {pno})")
             crop_rel: str | None = None
             crop_bytes: bytes | None = None
             try:
@@ -716,6 +729,8 @@ def run_cad_cropbox_and_vlm(
                 "extraction_status": "unverified" if ext_status != "verified" else "verified",
             }
             finding_id = persist_scanner_finding(db, {**finding, "sources": [source]}, fallback_file_id=fid)
+            if progress_cb is not None:
+                progress_cb("cad_vlm", f"{fname} (page {pno} done)")
             flagged_outputs.append(
                 {
                     "page": pno,

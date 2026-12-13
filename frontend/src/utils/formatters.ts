@@ -140,3 +140,109 @@ export function deduplicateSourceLocation(src: {
   }
   return loc;
 }
+
+export function formatDurationShort(totalSeconds: number): string {
+  const sec = Math.max(0, Math.round(totalSeconds));
+  if (sec < 15) return '< 15s';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return s > 0 ? `${m}m ${s}s` : `${m}m`;
+  return `${s}s`;
+}
+
+export interface PipelineTimingEstimate {
+  elapsedSec: number;
+  elapsedLabel: string;
+  remainingSec: number;
+  remainingLabel: string;
+  progressPct: number;
+  isRunning: boolean;
+  isFinished: boolean;
+}
+
+export function estimatePipelineTiming(
+  pipelineStatus: Record<string, unknown> | null | undefined,
+  nowMs: number = Date.now()
+): PipelineTimingEstimate | null {
+  if (!pipelineStatus) return null;
+  const status = String(pipelineStatus.status || '').toLowerCase();
+  const stage = String(pipelineStatus.stage || '').toLowerCase();
+  const startedMs = Date.parse(String(pipelineStatus.started_at || ''));
+  const elapsedSec = Number.isFinite(startedMs) ? Math.max(0, Math.round((nowMs - startedMs) / 1000)) : 0;
+
+  if (status === 'completed' || status === 'completed_with_warnings' || stage === 'finished') {
+    const updatedMs = Date.parse(String(pipelineStatus.updated_at || ''));
+    const totalSec =
+      Number.isFinite(startedMs) && Number.isFinite(updatedMs)
+        ? Math.max(1, Math.round((updatedMs - startedMs) / 1000))
+        : elapsedSec;
+    return {
+      elapsedSec: totalSec,
+      elapsedLabel: formatDurationShort(totalSec),
+      remainingSec: 0,
+      remainingLabel: '0s',
+      progressPct: 100,
+      isRunning: false,
+      isFinished: true,
+    };
+  }
+
+  if (status !== 'processing' && status !== 'queued') {
+    return null;
+  }
+
+  const filesDone = Number(pipelineStatus.files_done ?? 0);
+  const filesTotal = Math.max(1, Number(pipelineStatus.files_total ?? 1));
+  const counts = (pipelineStatus.counts as Record<string, number>) || {};
+  const options = (pipelineStatus.options as Record<string, unknown>) || {};
+  const cadDepth = String(options.cad_depth || 'standard').toLowerCase();
+  const maxVlm = Number(options.max_vlm_pages ?? (cadDepth === 'exhaustive' ? 25 : 5));
+  const vlmStageCost = maxVlm > 0 ? maxVlm * 16 + 15 : 0;
+
+  let remainingSec = 60;
+  let progressPct = 5;
+
+  if (
+    stage === 'initializing' ||
+    stage === 'extraction' ||
+    stage === 'semantic_indexing' ||
+    stage === 'ocr' ||
+    stage === 'visual_tables'
+  ) {
+    const baselinePerFile = 18;
+    const avgPerFile =
+      filesDone >= 1 && elapsedSec > 0 ? Math.min(45, Math.max(6, (elapsedSec / filesDone) * 0.5 + baselinePerFile * 0.5)) : baselinePerFile;
+    const fileLoopRemaining =
+      filesDone === 0 ? Math.max(10, filesTotal * baselinePerFile - Math.min(elapsedSec, 15)) : (filesTotal - filesDone) * avgPerFile;
+    remainingSec = Math.max(15, Math.round(fileLoopRemaining + 30 + vlmStageCost + 25));
+    progressPct = Math.min(55, Math.max(4, Math.round((filesDone / filesTotal) * 55)));
+  } else if (stage === 'curated_rules' || stage === 'hygiene') {
+    const hygieneLeft = stage === 'curated_rules' ? 32 : 20;
+    remainingSec = Math.round(hygieneLeft + vlmStageCost + 25);
+    progressPct = stage === 'curated_rules' ? 58 : 65;
+  } else if (stage === 'cad_vlm') {
+    const vlmDone = Number(counts.vlm_pages_processed ?? 0) + Number(counts.vlm_pages_deferred ?? 0);
+    const vlmRemaining = Math.max(0, maxVlm - vlmDone);
+    const frac = maxVlm > 0 ? Math.min(1, vlmDone / maxVlm) : 1;
+    remainingSec = Math.round(vlmRemaining * 16 + 25);
+    progressPct = Math.min(88, Math.round(68 + frac * 20));
+  } else if (stage === 'engineering' || stage === 'gis_validation') {
+    remainingSec = 20;
+    progressPct = 91;
+  } else if (stage === 'findings') {
+    remainingSec = 8;
+    progressPct = 96;
+  }
+
+  return {
+    elapsedSec,
+    elapsedLabel: formatDurationShort(elapsedSec),
+    remainingSec,
+    remainingLabel: `~${formatDurationShort(remainingSec)}`,
+    progressPct,
+    isRunning: true,
+    isFinished: false,
+  };
+}

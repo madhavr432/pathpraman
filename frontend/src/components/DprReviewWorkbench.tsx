@@ -44,6 +44,7 @@ import { StandardsLibraryView } from './StandardsLibraryView';
 import {
   cleanDisplayText,
   deduplicateSourceLocation,
+  estimatePipelineTiming,
   formatRuleMethod,
   formatShortFindingRef,
   humanizeEnum,
@@ -396,32 +397,37 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
     return created.run_id;
   }
 
-  // Poll active pipeline job
+  // Poll active pipeline job OR any run left in 'processing' status (even after page reload)
   useEffect(() => {
-    if (!activeRunId || !job || !['queued', 'running'].includes(job.status)) return;
+    const statusProcessing = String(pipelineStatus?.status || '').toLowerCase() === 'processing';
+    const jobActive = Boolean(job && ['queued', 'running'].includes(job.status));
+    if (!activeRunId || (!jobActive && !statusProcessing)) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       Promise.all([
-        api.job(activeRunId, job.job_id),
+        jobActive && job ? api.job(activeRunId, job.job_id).catch(() => null) : Promise.resolve(null),
         api.pipelineStatus(activeRunId).catch(() => null),
       ])
         .then(async ([updatedJob, pStatus]) => {
           if (cancelled) return;
-          setJob(updatedJob);
+          if (updatedJob) setJob(updatedJob);
           if (pStatus) setPipelineStatus(pStatus);
-          if (!['queued', 'running'].includes(updatedJob.status)) {
+          const nowStopped =
+            (updatedJob && !['queued', 'running'].includes(updatedJob.status)) ||
+            (pStatus && String(pStatus.status || '').toLowerCase() !== 'processing');
+          if (nowStopped) {
             await refreshRunData(activeRunId);
           }
         })
         .catch(() => {
-          if (!cancelled) setError('Job polling interrupted. Click Refresh Status to check.');
+          if (!cancelled) setError('Pipeline polling interrupted. Click Refresh Status to check.');
         });
-    }, 2500);
+    }, 2000);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [api, activeRunId, job]);
+  }, [api, activeRunId, job, pipelineStatus]);
 
   const unreadableFiles = useMemo(
     () =>
@@ -904,6 +910,21 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setWorkspaceMode('agents')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm text-[12px] sm:text-[13px] font-semibold whitespace-nowrap cursor-pointer ${
+                  workspaceMode === 'agents'
+                    ? 'bg-primary text-on-primary'
+                    : 'text-on-surface-variant hover:bg-surface-container-low'
+                }`}
+              >
+                <Layers className="w-4 h-4" aria-hidden="true" />
+                <span>Agents &amp; Data Flow</span>
+                {(jobRunning || String(pipelineStatus?.status || '').toLowerCase() === 'processing') && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-current" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   setWorkspaceMode('review');
                   setStep(5);
@@ -918,21 +939,6 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                 <span>
                   Review &amp; Fails{activeRun ? `: ${activeRun.project_name || 'Active Run'}` : ''}
                 </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setWorkspaceMode('agents')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm text-[12px] sm:text-[13px] font-semibold whitespace-nowrap cursor-pointer ${
-                  workspaceMode === 'agents'
-                    ? 'bg-primary text-on-primary'
-                    : 'text-on-surface-variant hover:bg-surface-container-low'
-                }`}
-              >
-                <Layers className="w-4 h-4" aria-hidden="true" />
-                <span>Agents &amp; Data Flow</span>
-                {jobRunning && (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-current" aria-hidden="true" />
-                )}
               </button>
               <button
                 type="button"
@@ -1725,9 +1731,24 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                       {pipelineStatus.stage ? ` (${humanizeEnum(pipelineStatus.stage)})` : ''}
                     </span>
                   </div>
-                  <span className="text-[12px] text-on-surface-variant">
-                    Files processed: {String(pipelineStatus.files_done ?? 0)} / {String(pipelineStatus.files_total ?? files.length)}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-3 text-[12px] text-on-surface-variant">
+                    {(() => {
+                      const t = estimatePipelineTiming(pipelineStatus);
+                      if (!t) return null;
+                      return t.isRunning ? (
+                        <span className="px-2 py-0.5 rounded-sm bg-sky-50 border border-sky-200 text-sky-900 font-semibold">
+                          Est. remaining: {t.remainingLabel} (Elapsed: {t.elapsedLabel})
+                        </span>
+                      ) : t.isFinished ? (
+                        <span className="px-2 py-0.5 rounded-sm bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
+                          Completed in {t.elapsedLabel}
+                        </span>
+                      ) : null;
+                    })()}
+                    <span>
+                      Files processed: {String(pipelineStatus.files_done ?? 0)} / {String(pipelineStatus.files_total ?? files.length)}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -2634,6 +2655,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
             <AgentWorkflowFlowView
               mode={activeRunId ? 'live' : 'architecture'}
               pipelineStatus={pipelineStatus}
+              files={files}
               filesCount={files.length}
               findingsCount={findings.length}
               judgementCount={judgementItems.length}
