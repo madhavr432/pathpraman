@@ -1,3 +1,0 @@
--r requirements-ingestion.txt
-docling==2.157.0
-psutil==7.2.2

@@ -14,7 +14,7 @@ from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 from dpr_database_v2.backend.app.db.common import path_in
-from dpr_database_v2.backend.app.db.local_ingestion import ProtectedFile, verified_bytes
+from dpr_database_v2.backend.app.db.local_ingestion import verified_bytes
 from dpr_database_v2.backend.app.db.pdf_io import render_pdf_page_or_crop
 
 _HEX_PREFIX_RE = re.compile(r"(?:uploads[/\\])?[a-f0-9]{16}_", re.IGNORECASE)

@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 from app_v2.db import LocalIngestion,EngineeringValidation,FindingsGenerator
 from dpr_database_v2.backend.app.db.common import path_in,js,now
-from dpr_database_v2.backend.app.db.local_ingestion import verified_bytes,ProtectedFile
+from dpr_database_v2.backend.app.db.local_ingestion import verified_bytes
 
 class PipelineBusy(RuntimeError): pass
 
@@ -86,11 +86,11 @@ class MasterPipeline:
                     options=dict(audit_profile=audit_profile,cad_depth=cad_depth,max_ocr_pages=ocr_budget,max_passages=passage_budget,max_vlm_pages=max_vlm_pages),
                     files=[],warnings=[],counts={},comparisons={},findings={},review_required=True,approval_status="pending_officer_review",started_at=now())
         journal=self._journal(run);counts=Counter();comparisons={};valid=set();hard_errors=0;ocr_engine=None;ocr_unavailable=False;pdf_texts_by_file={};agent_files={}
-        _clean_name=lambda raw: re.sub(r"^[a-f0-9]{16}_","",Path(str(raw or "")).name,flags=re.IGNORECASE)
+        _clean_name=lambda raw: re.sub(r"(?:uploads[/\\])?[a-f0-9]{16}_","",Path(str(raw)).name if ("/" in str(raw) or "\\" in str(raw)) else str(raw),flags=re.IGNORECASE) if raw is not None else None
         _stage_to_agent={"initializing":"orchestrator","extraction":"extraction","ocr":"extraction","visual_tables":"extraction","semantic_indexing":"semantic","curated_rules":"semantic","hygiene":"intake","cad_vlm":"cad_vlm","engineering":"engineering","gis_validation":"engineering","findings":"guard","finished":"workbench","failed":"orchestrator"}
         def publish(stage,status="processing",active_agent=None,current_file=None):
             ag=active_agent or _stage_to_agent.get(stage,report.get("current_agent","orchestrator"))
-            cf=_clean_name(current_file) if current_file and ("/" in str(current_file) or "\\" in str(current_file)) else current_file
+            cf=_clean_name(current_file) if current_file is not None else None
             if ag and cf: agent_files[ag]=str(cf)
             report.update(stage=stage,status=status,current_agent=ag,current_file=cf if cf is not None else report.get("current_file"),agent_files=dict(agent_files),counts=dict(counts),updated_at=now())
             tmp=journal.with_suffix(".tmp");tmp.write_text(js(report),encoding="utf-8");os.replace(tmp,journal)

@@ -1,5 +1,5 @@
 # CG-014 GIS land coverage and earthwork
-Implemented in dpr_database_v2/backend/app/db/gis_area_volume.py; integrated into the master pipeline's gis_checks array. No SQL schema change. Install requirements-gis.txt alongside requirements-ingestion.txt.
+Implemented in dpr_database_v2/backend/app/db/gis_area_volume.py; integrated into the master pipeline's gis_checks array. No SQL schema change. Core GIS dependencies (`shapely`, `geographiclib`, `numpy`) are included in the root `requirements.txt` (optional `rasterio` terrain checks remain excluded on Windows).
 ## Land coverage
 Supply two distinct registered, verified kmz_features Polygon records: raw.crs=EPSG:4326, raw.coordinates = closed exterior [[lon,lat],...], raw.has_holes=false, raw.geometry_role=required_land or documented_acquired_land. Both require identical explicit alignment_id, revision, chainage_basis, coverage_id. The algorithm projects into a single local WGS84 UTM zone, computes intersection and required area outside documented extent. Explicit tolerance is square metres, not a legal threshold. Supports one simple polygon per record, no holes or multipolygons. A match is not proof of legal ownership, title, acquisition, or compliance.
 ## Earthwork

@@ -3,7 +3,7 @@ Use Python 3.13 (tested on Windows). From repository root:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-vector.txt -r requirements-ingestion.txt -r requirements-gis.txt -r requirements-ocr.txt
+python -m pip install -r requirements.txt
 python -m pip check
 ```
 The default semantic backend is SQLite + FTS5 (`sqlite_vec`; no external vector DB or LanceDB required). Provision an authorized local `all-MiniLM-L6-v2` snapshot separately; never commit model weights or private inputs. RapidOCR uses its bundled local ONNX models if installed. Confirm dependency availability on your platform.
@@ -21,8 +21,8 @@ The provisioning command prints a token once (or set `$env:DPR_V2_DEMO_MODE = "1
 API order: create run -> upload files -> POST /api/runs/{run_id}/pipeline/start (`audit_profile: "full_dpr"`) -> poll GET /api/runs/{run_id}/pipeline/status -> review findings -> JSON/PDF export. Backend CORS is restricted; use a same-origin dev proxy or approved loopback frontend integration, never disable auth. Use synthetic fixtures for shared development.
 Test from root:
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q tests\
 $env:PYTHONPATH = "dpr_database_v2"
 .\.venv\Scripts\python.exe -m pytest -q dpr_database_v2\tests\
+.\.venv\Scripts\python.exe eval\run_benchmark.py --output $env:TEMP\benchmark_report.json
 ```
 Real embedding tests require `DPR_EMBED_MODEL`. Optional rasterio DEM tests skip cleanly when unbundled. V2 is the sole active integration target.

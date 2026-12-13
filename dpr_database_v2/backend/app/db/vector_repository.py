@@ -62,6 +62,7 @@ class VectorRepository:
                 from .sqlite_vector_store import SQLiteVectorStore
                 self.store=SQLiteVectorStore(db,self.embedder)
             else:
+                # pyrefly: ignore[missing-import]
                 from .vector_store import VectorStore
                 self.store=VectorStore(db,self.embedder)
             mark_backend(db.root,backend)

@@ -795,7 +795,12 @@ def run_benchmark(*, write_report: bool = True, output_path: Path | None = None)
 
 
 if __name__ == "__main__":
-    out = run_benchmark(write_report=True)
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Run deterministic synthetic NHAI DPR Tier-1 benchmark.")
+    parser.add_argument("--output", type=Path, default=None, help="Optional JSON report output path.")
+    args = parser.parse_args()
+    out = run_benchmark(write_report=True, output_path=args.output)
     print(
         json.dumps(
             {

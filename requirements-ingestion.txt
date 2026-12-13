@@ -1,6 +1,0 @@
--r requirements-engineering.txt
-pypdf>=6.0
-pypdfium2>=5.0
-pillow>=10.0
-python-pptx>=1.0.2
-defusedxml>=0.7.1

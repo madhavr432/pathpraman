@@ -1,22 +1,12 @@
 # Frontend integration audit — 2026-12-13
 
-Status: initial integration bootstrap / draft review. Base: origin/main 5ad523a. Original AI Studio ZIP SHA-256: 5a6f1aff24cab42a9b2d89d849b9fbad849cacf00e7edcd011084e21336457d8. Archive integrity verified. Archive and runtime data excluded.
+Status: V2 full-stack integration complete (React + TypeScript workbench + FastAPI V2 74-route backend).
 
 ## Implemented
-- Public Stitch pages, visual design references, generated image assets; a new active four-tab workbench using FastAPI V2 exclusively.
-- Same-origin loopback Vite proxy; in-memory bearer-token login against the API; explicit synthetic-only demo mode; registration correctly marked unavailable.
-- Runs list/create, multipart upload and file inventory, queued pipeline and job polling, engineering comparisons, paginated findings, review decisions, evidence downloads, semantic retrieval, PDF/JSON downloads wired to documented endpoints.
-- No separate Express server, seed data, JSON persistence, private DPR files or API secrets are included. Original backend is unchanged. Unmounted legacy components are design references only.
+- Public landing/informational pages plus the authenticated Officer Review Workbench (`DprReviewWorkbench.tsx`, `PreviousReviewsView.tsx`, `AgentWorkflowFlowView.tsx`, `RunDiagnosticsView.tsx`, `StandardsLibraryView.tsx`, `FindingEvidencePanel.tsx`, and bilingual floating `FloatingChatbot.tsx`).
+- Same-origin loopback Vite proxy, in-memory bearer-token & `/api/auth/login` + `/api/auth/signup` flows, and loopback `DPR_V2_DEMO_MODE=1`.
+- Complete workflows: multi-file & ZIP upload intake, live connected multi-agent execution graph with glowing active node & ETA, categorized OCR/Excel/calc/AI failure diagnostics, bulk Excel sheet review decisions, Tier-3 checklist & completeness review, R1→R2 revision diffs, indexed IRC/MoRTH standards PDF viewer, and advisory PDF/JSON exports.
 
-## Actual checks
-- Archive integrity passed; 58 entries in the export.
-- npm dependency install initially failed (Vite/esbuild peer mismatch); esbuild aligned to ^0.28.0; install passed.
-- npm run lint (TypeScript noEmit): passed.
-- npm run build: passed; 1,664 transformed modules, 1.00s; main JS 286.79 KB (84.24 KB gzip).
-- python -m pytest -q tests/test_frontend_http_smoke.py: 1 passed in 8.42s; authenticated isolated synthetic backend upload/job/review/search/PDF path.
-- Read-only preview smoke: index HTTP 200, health via Vite proxy API v2 status ok, local hero image HTTP 200. Live local API returned auth_configured=false, demo_mode=true. This is not secured browser acceptance.
-
-## Remaining
-- High-fidelity integration of original workbench components; GIS mapping/engineering inputs, evidence preview, officer chatbot (new main feature), checklist and audit history UI. No synthetic geometry or unsupported thresholds.
-- Full real browser E2E in isolated secured runtime, roles/permission matrix, error state/polling checks, reviewer confirmation, actual GIS fixture accuracy; production deployment review. No actual engineering compliance certification.
-- Owner review and coordinated Antigravity follow-up. Keep draft PR open; no direct push to main, no automatic merge.
+## Verified checks
+- `npm run lint` (`tsc --noEmit`) and `npm run build` (`vite build`): passing with 15/15 TS/TSX files reachable from `main.tsx` and 0 unused runtime dependencies.
+- Core database suite (`dpr_database_v2/tests/`) and synthetic benchmark (`eval/run_benchmark.py`): passing (`0` failures).

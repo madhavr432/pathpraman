@@ -11,10 +11,9 @@ from typing import Any
 from app_v2.cad_vlm_extractor import (
     LocalOllamaVLMClient,
     detect_mirrored_or_raster_pages,
-    extract_cropbox_clipped_text,
 )
 from app_v2.evidence_crops import EvidenceCropper
-from dpr_database_v2.backend.app.db.common import path_in, uid
+from dpr_database_v2.backend.app.db.common import path_in
 from dpr_database_v2.backend.app.db.local_ingestion import verified_bytes
 from dpr_database_v2.backend.app.db.nh753b_hygiene import (
     check_completeness_package,

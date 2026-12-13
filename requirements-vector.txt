@@ -1,3 +1,0 @@
--r requirements.txt
-sqlite-vec>=0.1.9
-# Optional heavy local embeddings: sentence-transformers (install separately if running neural MiniLM)
