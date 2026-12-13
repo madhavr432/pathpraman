@@ -78,10 +78,10 @@ export const PublicLandingPage: React.FC<PublicPageProps> = ({ onNavigate }) => 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => onNavigate('how-it-works')}
+                onClick={() => onNavigate('workbench')}
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-sm bg-secondary text-on-secondary hover:bg-primary-navy-soft border border-on-primary/20 text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
               >
-                <span>How It Works</span>
+                <span>Start DPR Review</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
               <button
@@ -90,6 +90,13 @@ export const PublicLandingPage: React.FC<PublicPageProps> = ({ onNavigate }) => 
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-sm bg-surface text-primary hover:bg-surface-container-low text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
               >
                 <span>Explore Capabilities</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('how-it-works')}
+                className="inline-flex items-center gap-1.5 px-3 py-3 text-[13px] font-semibold text-primary-container hover:text-on-primary underline whitespace-nowrap cursor-pointer transition-colors"
+              >
+                <span>How It Works</span>
               </button>
             </div>
           </div>

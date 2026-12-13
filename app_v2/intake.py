@@ -18,7 +18,8 @@ SUPPORTED_UPLOAD_EXTENSIONS = frozenset({".pdf", ".xlsx", ".pptx", ".kmz", ".kml
 SUPPORTED_ARCHIVE_INNER_EXTENSIONS = frozenset({".pdf", ".xlsx", ".pptx", ".kmz", ".kml", ".tif", ".tiff"})
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024  # 512 MiB per non-archive file (fits 356 MB Plan & Profile PDF)
 MAX_ZIP_UPLOAD_BYTES = 1024 * 1024 * 1024  # 1 GiB per .zip DPR package (fits 626 MB Plan & Profile ZIP)
-MAX_ZIP_EXPANDED_BYTES = 1024 * 1024 * 1024  # 1 GiB safe zip expansion budget
+MAX_ZIP_EXPANDED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB safe zip expansion budget
+MAX_ZIP_NESTED_DEPTH = 3
 _SAFE_STEM_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -96,10 +97,15 @@ def _extract_safe_zip_entries(
     db: DPRDatabase,
     run_id: str,
     archive_bytes: bytes,
+    *,
+    depth: int = 0,
+    budget: dict[str, int] | None = None,
+    skipped_exts: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     registered: list[dict[str, Any]] = []
     seen_names: set[str] = set()
-    expanded = 0
+    state = budget if budget is not None else {"expanded": 0, "entries": 0}
+    skipped = skipped_exts if skipped_exts is not None else {}
     try:
         zf = zipfile.ZipFile(io.BytesIO(archive_bytes))
     except zipfile.BadZipFile as exc:
@@ -107,7 +113,8 @@ def _extract_safe_zip_entries(
 
     with zf:
         infos = zf.infolist()
-        if len(infos) > 1000:
+        state["entries"] += len(infos)
+        if state["entries"] > 2000:
             raise ValueError("ZIP entry count exceeds limit")
         for info in infos:
             if info.is_dir():
@@ -117,10 +124,32 @@ def _extract_safe_zip_entries(
                 raise ValueError("Duplicate or encrypted ZIP archive entry")
             seen_names.add(rel_entry)
             inner_ext = Path(rel_entry).suffix.lower()
-            if inner_ext not in SUPPORTED_ARCHIVE_INNER_EXTENSIONS:
+            if inner_ext == ".zip":
+                if depth >= MAX_ZIP_NESTED_DEPTH:
+                    skipped[".zip"] = skipped.get(".zip", 0) + 1
+                    continue
+                state["expanded"] += max(0, info.file_size)
+                if state["expanded"] > MAX_ZIP_EXPANDED_BYTES:
+                    raise UploadTooLargeError("ZIP expanded size exceeds safety budget")
+                nested_bytes = zf.read(info)
+                if nested_bytes:
+                    registered.extend(
+                        _extract_safe_zip_entries(
+                            db,
+                            run_id,
+                            nested_bytes,
+                            depth=depth + 1,
+                            budget=state,
+                            skipped_exts=skipped,
+                        )
+                    )
                 continue
-            expanded += max(0, info.file_size)
-            if expanded > MAX_ZIP_EXPANDED_BYTES:
+            if inner_ext not in SUPPORTED_ARCHIVE_INNER_EXTENSIONS:
+                label = inner_ext or "(no extension)"
+                skipped[label] = skipped.get(label, 0) + 1
+                continue
+            state["expanded"] += max(0, info.file_size)
+            if state["expanded"] > MAX_ZIP_EXPANDED_BYTES:
                 raise UploadTooLargeError("ZIP expanded size exceeds safety budget")
             member_bytes = zf.read(info)
             if not member_bytes:
@@ -137,7 +166,16 @@ def _extract_safe_zip_entries(
                     member_bytes,
                 )
             )
-    if not registered:
+    if depth == 0 and not registered:
+        if skipped:
+            found = ", ".join(
+                f"{ext} ({count})"
+                for ext, count in sorted(skipped.items(), key=lambda item: -item[1])[:8]
+            )
+            raise ValueError(
+                "ZIP archive contained no supported DPR files (.pdf, .xlsx, .pptx, .kmz, .kml, .tif, .tiff). "
+                f"Found: {found}"
+            )
         raise ValueError("ZIP archive contained no supported DPR files")
     return registered
 

@@ -18,4 +18,5 @@ export type AppRoute =
   | 'cross-doc'
   | 'reports'
   | 'profile'
-  | 'system-states';
+  | 'system-states'
+  | 'workbench';

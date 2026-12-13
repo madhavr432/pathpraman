@@ -10,12 +10,14 @@ import {
   TechnologyPage,
 } from './components/PublicPages';
 import { Api, type AuthUser } from './api';
+import { DprReviewWorkbench } from './components/DprReviewWorkbench';
 
 const btn = 'px-3 py-2 rounded bg-primary text-white text-sm font-semibold disabled:opacity-50';
 const field = 'border border-outline-variant rounded p-2 bg-white text-sm w-full';
 
 export default function App() {
   const [route, setRoute] = useState<AppRoute>('landing');
+  const [pendingRoute, setPendingRoute] = useState<AppRoute | null>(null);
   const [api, setApi] = useState<Api | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
@@ -39,6 +41,12 @@ export default function App() {
   };
 
   const nav = (r: AppRoute) => {
+    if (r === 'workbench' && !api) {
+      setPendingRoute('workbench');
+      setRoute('login');
+      window.scrollTo(0, 0);
+      return;
+    }
     setRoute(r);
     window.scrollTo(0, 0);
   };
@@ -56,16 +64,30 @@ export default function App() {
       setApi(a);
       setUser(res.user);
       setPassword('');
-      nav('landing');
+      const target = pendingRoute || 'landing';
+      setPendingRoute(null);
+      nav(target);
     });
   }
 
   function handleSignOut() {
     setApi(null);
     setUser(null);
+    setPendingRoute(null);
     setPassword('');
     setError('');
     nav('landing');
+  }
+
+  if (api && route === 'workbench') {
+    return (
+      <DprReviewWorkbench
+        api={api}
+        user={user}
+        onBackToHome={() => nav('landing')}
+        onSignOut={handleSignOut}
+      />
+    );
   }
 
   if (route === 'login' && !api) {
