@@ -1,5 +1,5 @@
 import React from 'react';
-import { Route as RoadIcon, Menu, X } from 'lucide-react';
+import { Route as RoadIcon, Lock, Menu, X } from 'lucide-react';
 import type { AppRoute } from '../constants/assets';
 
 interface PublicShellProps {
@@ -21,6 +21,8 @@ export const PublicShell: React.FC<PublicShellProps> = ({
 
   const navItems: Array<{ label: string; route: AppRoute }> = [
     { label: 'Home', route: 'landing' },
+    { label: 'Previous Reviews', route: 'previous-reviews' },
+    { label: 'IRC & MoRTH Rules', route: 'rules' },
     { label: 'About', route: 'about' },
     { label: 'Capabilities', route: 'capabilities' },
     { label: 'How It Works', route: 'how-it-works' },
@@ -54,13 +56,16 @@ export const PublicShell: React.FC<PublicShellProps> = ({
                   type="button"
                   onClick={() => onNavigate(item.route)}
                   aria-current={active ? 'page' : undefined}
-                  className={`text-[13px] font-semibold whitespace-nowrap shrink-0 pb-0.5 border-b-2 transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1 text-[13px] font-semibold whitespace-nowrap shrink-0 pb-0.5 border-b-2 transition-colors cursor-pointer ${
                     active
                       ? 'text-primary border-secondary'
                       : 'text-on-surface-variant border-transparent hover:text-primary'
                   }`}
                 >
-                  {item.label}
+                  <span>{item.label}</span>
+                  {item.route === 'previous-reviews' && !signedInName && (
+                    <Lock className="w-3 h-3 text-on-surface-variant" aria-hidden="true" />
+                  )}
                 </button>
               );
             })}

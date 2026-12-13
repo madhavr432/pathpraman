@@ -15,6 +15,7 @@ interface FloatingChatbotProps {
   api: Api;
   runId: string | null;
   projectName?: string | null;
+  isAuthenticated?: boolean;
   onJumpToFinding?: (findingId: string) => void;
 }
 
@@ -30,6 +31,7 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
   api,
   runId,
   projectName,
+  isAuthenticated = true,
   onJumpToFinding,
 }) => {
   const [open, setOpen] = useState(false);
@@ -72,7 +74,9 @@ export const FloatingChatbot: React.FC<FloatingChatbotProps> = ({
     : [
         'What are IRC:SP:84-2019 curve radii & paved shoulder widths?',
         'Explain MoRTH Section 500 DBM/BC and Non-SOR rules',
-        'Show my saved DPR reviews',
+        isAuthenticated
+          ? 'Show my saved DPR reviews'
+          : 'Explain HAM vs EPC Schedule A-D and Appendix A-IV mapping',
       ];
 
   async function sendQuestion(question: string) {

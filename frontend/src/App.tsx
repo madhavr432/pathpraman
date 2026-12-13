@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { AppRoute } from './constants/assets';
 import { AUTH_CORRIDOR_IMAGE } from './constants/assets';
 import { PublicShell } from './components/PublicShell';
@@ -12,6 +12,8 @@ import {
 import { Api, type AuthUser } from './api';
 import { DprReviewWorkbench } from './components/DprReviewWorkbench';
 import { FloatingChatbot } from './components/FloatingChatbot';
+import { PreviousReviewsView } from './components/PreviousReviewsView';
+import { StandardsLibraryView } from './components/StandardsLibraryView';
 
 const btn = 'px-3 py-2 rounded bg-primary text-white text-sm font-semibold disabled:opacity-50';
 const field = 'border border-outline-variant rounded p-2 bg-white text-sm w-full';
@@ -20,6 +22,13 @@ export default function App() {
   const [route, setRoute] = useState<AppRoute>('landing');
   const [pendingRoute, setPendingRoute] = useState<AppRoute | null>(null);
   const [api, setApi] = useState<Api | null>(null);
+  const guestApi = useMemo(() => new Api(''), []);
+  const [workbenchTarget, setWorkbenchTarget] = useState<{
+    runId?: string;
+    mode?: 'setup' | 'review' | 'rules';
+    subTab?: 'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement';
+    step?: 1 | 2 | 3 | 4;
+  }>({});
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -41,15 +50,22 @@ export default function App() {
     }
   };
 
-  const nav = (r: AppRoute) => {
-    if (r === 'workbench' && !api) {
-      setPendingRoute('workbench');
+  const enterRoute = (r: AppRoute) => {
+    if ((r === 'workbench' || r === 'previous-reviews') && !api) {
+      setPendingRoute(r);
       setRoute('login');
       window.scrollTo(0, 0);
       return;
     }
     setRoute(r);
     window.scrollTo(0, 0);
+  };
+
+  const nav = (r: AppRoute) => {
+    if (r === 'workbench') {
+      setWorkbenchTarget({ runId: '', mode: 'setup', step: 1 });
+    }
+    enterRoute(r);
   };
 
   async function submitAuth(e: React.FormEvent) {
@@ -67,7 +83,8 @@ export default function App() {
       setPassword('');
       const target = pendingRoute || 'landing';
       setPendingRoute(null);
-      nav(target);
+      setRoute(target);
+      window.scrollTo(0, 0);
     });
   }
 
@@ -80,12 +97,27 @@ export default function App() {
     nav('landing');
   }
 
+  const openWorkbench = (target: {
+    runId?: string;
+    mode?: 'setup' | 'review' | 'rules';
+    subTab?: 'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement';
+    step?: 1 | 2 | 3 | 4;
+  }) => {
+    setWorkbenchTarget(target);
+    enterRoute('workbench');
+  };
+
   if (api && route === 'workbench') {
     return (
       <DprReviewWorkbench
         api={api}
         user={user}
+        initialRunId={workbenchTarget.runId}
+        initialMode={workbenchTarget.mode}
+        initialReviewSubTab={workbenchTarget.subTab}
+        initialStep={workbenchTarget.step}
         onBackToHome={() => nav('landing')}
+        onGoToPreviousReviews={() => nav('previous-reviews')}
         onSignOut={handleSignOut}
       />
     );
@@ -220,7 +252,21 @@ export default function App() {
         signedInName={user ? user.full_name?.trim() || user.email.split('@')[0] : null}
         onSignOut={handleSignOut}
       >
-        {route === 'about' ? (
+        {route === 'previous-reviews' && api ? (
+          <PreviousReviewsView
+            api={api}
+            onOpenReview={(runId, subTab) =>
+              openWorkbench({ runId, mode: 'review', subTab })
+            }
+            onOpenFiles={(runId) => openWorkbench({ runId, mode: 'setup', step: 3 })}
+            onStartNew={() => openWorkbench({ runId: '', mode: 'setup', step: 2 })}
+            onNeedSignIn={() => nav('login')}
+          />
+        ) : route === 'rules' ? (
+          <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
+            <StandardsLibraryView api={api || guestApi} />
+          </div>
+        ) : route === 'about' ? (
           <AboutPage onNavigate={nav} />
         ) : route === 'capabilities' ? (
           <CapabilitiesPage onNavigate={nav} />
@@ -232,7 +278,7 @@ export default function App() {
           <PublicLandingPage onNavigate={nav} />
         )}
       </PublicShell>
-      <FloatingChatbot api={api || new Api('')} runId={null} />
+      <FloatingChatbot api={api || guestApi} runId={null} isAuthenticated={Boolean(api)} />
     </>
   );
 }

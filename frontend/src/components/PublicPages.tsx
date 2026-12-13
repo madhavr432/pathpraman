@@ -86,10 +86,17 @@ export const PublicLandingPage: React.FC<PublicPageProps> = ({ onNavigate }) => 
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('capabilities')}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-sm bg-surface text-primary hover:bg-surface-container-low text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                onClick={() => onNavigate('previous-reviews')}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-sm bg-surface text-primary hover:bg-surface-container-low text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
               >
-                <span>Explore Capabilities</span>
+                <span>Previous DPR Reviews</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('rules')}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-sm bg-surface text-primary hover:bg-surface-container-low text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+              >
+                <span>IRC &amp; MoRTH Rules</span>
               </button>
               <button
                 type="button"

@@ -11,11 +11,9 @@ import {
   Eye,
   FileText,
   FolderOpen,
-  History,
   Layers,
   Loader2,
   Play,
-  Plus,
   RefreshCw,
   Route as RoadIcon,
   Scale,
@@ -36,7 +34,6 @@ import {
   type Row,
   type RulebookResponse,
   type Run,
-  type RunOverview,
   type RunSummary,
 } from '../api';
 import { FindingEvidencePanel } from './FindingEvidencePanel';
@@ -48,7 +45,12 @@ interface DprReviewWorkbenchProps {
   api: Api;
   user: AuthUser | null;
   onBackToHome: () => void;
+  onGoToPreviousReviews?: () => void;
   onSignOut: () => void;
+  initialRunId?: string;
+  initialMode?: 'setup' | 'review' | 'rules';
+  initialReviewSubTab?: 'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement';
+  initialStep?: StepId;
 }
 
 type StepId = 1 | 2 | 3 | 4 | 5;
@@ -160,19 +162,27 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
   api,
   user,
   onBackToHome,
+  onGoToPreviousReviews,
   onSignOut,
+  initialRunId = '',
+  initialMode,
+  initialReviewSubTab = 'pending',
+  initialStep = 1,
 }) => {
-  const [workspaceMode, setWorkspaceMode] = useState<'history' | 'setup' | 'review' | 'rules'>('history');
-  const [reviewSubTab, setReviewSubTab] = useState<'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement'>('pending');
-  const [step, setStep] = useState<StepId>(1);
+  const [workspaceMode, setWorkspaceMode] = useState<'setup' | 'review' | 'rules'>(
+    initialMode || (initialRunId ? 'review' : 'setup')
+  );
+  const [reviewSubTab, setReviewSubTab] = useState<'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement'>(
+    initialReviewSubTab
+  );
+  const [step, setStep] = useState<StepId>(initialStep);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   // Run management
   const [runs, setRuns] = useState<Run[]>([]);
-  const [runsOverview, setRunsOverview] = useState<RunOverview[]>([]);
-  const [activeRunId, setActiveRunId] = useState('');
+  const [activeRunId, setActiveRunId] = useState(initialRunId);
   const [newProjectName, setNewProjectName] = useState('');
   const [newPackageMode, setNewPackageMode] = useState<'Unknown' | 'HAM' | 'EPC'>('Unknown');
   const [newRevisionLabel, setNewRevisionLabel] = useState('R1');
@@ -262,17 +272,15 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
     Promise.all([
       api.runs(),
       api.rulebook(),
-      api.runsOverview().catch(() => [] as RunOverview[]),
       api.ollamaStatus().catch(() => null),
     ])
-      .then(([runList, rb, ov, ol]) => {
+      .then(([runList, rb, ol]) => {
         if (cancelled) return;
         setRuns(runList);
         setRulebook(rb);
-        setRunsOverview(ov);
         setOllamaStatus(ol);
-        if (runList.length === 0) {
-          setWorkspaceMode('setup');
+        if (initialRunId) {
+          void refreshRunData(initialRunId);
         }
       })
       .catch((e) => {
@@ -285,7 +293,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
 
   async function refreshRunData(runId: string) {
     if (!runId) return;
-    const [fileList, compList, sum, reqs, findList, compRows, judgList, ov, rDiff] = await Promise.all([
+    const [fileList, compList, sum, reqs, findList, compRows, judgList, rDiff] = await Promise.all([
       api.files(runId),
       api.completeness(runId).catch(() => [] as CompletenessItem[]),
       api.summary(runId).catch(() => null),
@@ -293,7 +301,6 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
       api.findings(runId).catch(() => [] as Finding[]),
       api.comparisons(runId).catch(() => [] as Row[]),
       api.judgement(runId).catch(() => [] as JudgementItem[]),
-      api.runsOverview().catch(() => [] as RunOverview[]),
       api.revisionDiff(runId).catch(() => null),
     ]);
     setFiles(fileList);
@@ -305,7 +312,6 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
     setComparisons(compRows);
     setJudgementItems(judgList);
     setRevisionDiff(rDiff);
-    if (ov.length > 0) setRunsOverview(ov);
     try {
       const secs = await api.analytical(runId, 'extracted_sections');
       setExtractedSections(secs);
@@ -322,7 +328,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
 
   async function selectRun(
     runId: string,
-    targetMode?: 'history' | 'setup' | 'review' | 'rules',
+    targetMode?: 'setup' | 'review' | 'rules',
     targetSubTab?: 'diagnostics' | 'pending' | 'confirmed' | 'declined' | 'judgement'
   ) {
     setActiveRunId(runId);
@@ -805,30 +811,6 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
             <div className="flex overflow-x-auto gap-1">
               <button
                 type="button"
-                onClick={() => setWorkspaceMode('history')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm text-[12px] sm:text-[13px] font-semibold whitespace-nowrap cursor-pointer ${
-                  workspaceMode === 'history'
-                    ? 'bg-primary text-on-primary'
-                    : 'text-on-surface-variant hover:bg-surface-container-low'
-                }`}
-              >
-                <History className="w-4 h-4" aria-hidden="true" />
-                <span>Previous DPR Reviews ({runsOverview.length || runs.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setWorkspaceMode('rules')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm text-[12px] sm:text-[13px] font-semibold whitespace-nowrap cursor-pointer ${
-                  workspaceMode === 'rules'
-                    ? 'bg-primary text-on-primary'
-                    : 'text-on-surface-variant hover:bg-surface-container-low'
-                }`}
-              >
-                <BookOpen className="w-4 h-4" aria-hidden="true" />
-                <span>IRC &amp; MoRTH Rules Library</span>
-              </button>
-              <button
-                type="button"
                 onClick={() => {
                   setWorkspaceMode('setup');
                   if (step === 5) setStep(2);
@@ -858,6 +840,18 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                 <span>
                   Review &amp; Fails{activeRun ? `: ${activeRun.project_name || 'Active Run'}` : ''}
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceMode('rules')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm text-[12px] sm:text-[13px] font-semibold whitespace-nowrap cursor-pointer ${
+                  workspaceMode === 'rules'
+                    ? 'bg-primary text-on-primary'
+                    : 'text-on-surface-variant hover:bg-surface-container-low'
+                }`}
+              >
+                <BookOpen className="w-4 h-4" aria-hidden="true" />
+                <span>IRC &amp; MoRTH Rules Library</span>
               </button>
             </div>
 
@@ -896,158 +890,7 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
           </div>
         )}
 
-        {/* VIEW 1: PREVIOUS DPR REVIEWS */}
-        {workspaceMode === 'history' && (
-          <section className="space-y-4">
-            <div className="bg-surface border border-outline-variant rounded p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-[18px] font-semibold text-primary flex items-center gap-2">
-                    <History className="w-5 h-5 text-secondary" aria-hidden="true" />
-                    <span>Previous DPR Reviews ({runsOverview.length || runs.length})</span>
-                  </h2>
-                  <p className="text-[13px] text-on-surface-variant mt-1">
-                    Select any past DPR audit to inspect OCR/Excel/calculation/AI failures, unprocessed CAD pages, or confirm/decline findings directly.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void selectRun('', 'setup');
-                    setStep(2);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-primary text-on-primary text-[13px] font-semibold cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  <span>Start New DPR Review</span>
-                </button>
-              </div>
-
-              {(runsOverview.length ? runsOverview : runs).length === 0 ? (
-                <div className="p-8 border border-outline-variant rounded text-center bg-background space-y-3">
-                  <p className="text-[14px] text-primary font-semibold">No DPR review runs saved yet.</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWorkspaceMode('setup');
-                      setStep(2);
-                    }}
-                    className="px-4 py-2 rounded-sm bg-primary text-on-primary text-[13px] font-semibold cursor-pointer"
-                  >
-                    Upload Your First DPR Package
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  {(runsOverview.length > 0
-                    ? runsOverview
-                    : (runs.map((r) => ({
-                        ...r,
-                        file_count: 0,
-                        findings_total: 0,
-                        severity_counts: { critical: 0, major: 0, minor: 0, advisory: 0 },
-                        review_counts: { pending: 0, confirmed: 0, declined: 0 },
-                        cad_deferred_pages: 0,
-                        vlm_pages_deferred: 0,
-                      })) as RunOverview[])
-                  ).map((r) => (
-                    <div
-                      key={r.run_id}
-                      className={`border rounded p-4 bg-white space-y-3 ${
-                        activeRunId === r.run_id ? 'border-primary ring-1 ring-primary' : 'border-outline-variant'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <div className="text-[16px] font-semibold text-primary">
-                            {r.project_name || 'Untitled DPR Review'}
-                          </div>
-                          <div className="text-[12px] text-on-surface-variant">
-                            Mode: <strong>{r.package_mode || 'Unknown'}</strong> &middot; Rev:{' '}
-                            <strong>{String(r.revision_label || 'R1')}</strong> &middot; {r.file_count} files &middot;{' '}
-                            {r.created_at ? new Date(r.created_at).toLocaleDateString() : ''}
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px] font-semibold">
-                          {r.status || 'created'}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
-                        <span className="px-2 py-0.5 rounded-sm bg-error-container text-error border border-error/30">
-                          Critical: {r.severity_counts.critical}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-sm bg-warning-container text-warning border border-warning/30">
-                          Major: {r.severity_counts.major}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-sm bg-surface-container-high text-primary border border-outline-variant">
-                          Minor: {r.severity_counts.minor}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-sm bg-surface-container-low text-on-surface-variant border border-outline-variant">
-                          Advisory: {r.severity_counts.advisory}
-                        </span>
-                      </div>
-
-                      <div className="text-[12px] text-on-surface-variant flex flex-wrap gap-3">
-                        <span>Needs Review: <strong className="text-primary">{r.review_counts.pending}</strong></span>
-                        <span>Confirmed: <strong className="text-secondary">{r.review_counts.confirmed}</strong></span>
-                        <span>Declined: <strong className="text-primary">{r.review_counts.declined}</strong></span>
-                        {(r.cad_deferred_pages > 0 || r.vlm_pages_deferred > 0) && (
-                          <span className="text-warning font-medium">
-                            Unprocessed CAD/VLM: {r.cad_deferred_pages + r.vlm_pages_deferred} pages
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => void selectRun(r.run_id, 'review', 'pending')}
-                          className="px-3 py-1.5 rounded-sm bg-primary text-on-primary text-[12px] font-semibold cursor-pointer"
-                        >
-                          Open Review ({r.review_counts.pending} pending)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void selectRun(r.run_id, 'review', 'diagnostics')}
-                          className="px-3 py-1.5 rounded-sm border border-outline-variant bg-surface-container-low text-primary text-[12px] font-semibold cursor-pointer"
-                        >
-                          Fails &amp; Unprocessed
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void selectRun(r.run_id, 'setup')}
-                          className="px-3 py-1.5 rounded-sm border border-outline-variant bg-white text-primary text-[12px] font-semibold cursor-pointer"
-                        >
-                          Files / Re-Run
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextMode =
-                              r.package_mode === 'HAM' || r.package_mode === 'EPC' ? r.package_mode : 'Unknown';
-                            setNewProjectName(r.project_name || '');
-                            setNewPackageMode(nextMode);
-                            setNewRevisionLabel(r.revision_label === 'R2' ? 'R3' : 'R2');
-                            setNewParentRunId(r.run_id);
-                            void selectRun('', 'setup');
-                            setStep(2);
-                            setNotice(`Creating revised DPR linked to ${r.project_name || r.run_id} (${r.revision_label || 'R1'}).`);
-                          }}
-                          className="px-3 py-1.5 rounded-sm border border-secondary/40 bg-secondary-container/40 text-primary text-[12px] font-semibold cursor-pointer"
-                        >
-                          Upload Revised DPR (R2)
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* VIEW 2: IRC & MoRTH RULES LIBRARY */}
+        {/* IRC & MoRTH RULES LIBRARY */}
         {workspaceMode === 'rules' && <StandardsLibraryView api={api} />}
 
         {/* Active Run Creation Bar when in setup and no run is selected */}
@@ -1887,7 +1730,13 @@ export const DprReviewWorkbench: React.FC<DprReviewWorkbenchProps> = ({
                 <div className="flex justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setWorkspaceMode('history')}
+                    onClick={() => {
+                      if (onGoToPreviousReviews) {
+                        onGoToPreviousReviews();
+                      } else {
+                        onBackToHome();
+                      }
+                    }}
                     className="px-4 py-2 rounded-sm bg-primary text-on-primary text-[13px] font-semibold cursor-pointer"
                   >
                     Browse Previous DPR Reviews

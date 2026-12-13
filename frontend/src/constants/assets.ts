@@ -3,6 +3,8 @@ export const AUTH_CORRIDOR_IMAGE = '/src/assets/images/highway_corridor_auth_179
 
 export type AppRoute =
   | 'landing'
+  | 'previous-reviews'
+  | 'rules'
   | 'about'
   | 'capabilities'
   | 'how-it-works'
